@@ -176,7 +176,8 @@ def search(query: str, max_results: int = 20) -> list[dict]:
             ch = chans.get(v["snippet"]["channelId"], {})
             views = int(v.get("statistics", {}).get("viewCount", 0) or 0)
             avg = ch.get("avg")
-            res.append({"id": v["id"], "title": v["snippet"]["title"], "channel": ch.get("title", v["snippet"]["channelTitle"]),
+            lang = (v["snippet"].get("defaultAudioLanguage") or v["snippet"].get("defaultLanguage") or "").lower()
+            res.append({"lang": lang, "id": v["id"], "title": v["snippet"]["title"], "channel": ch.get("title", v["snippet"]["channelTitle"]),
                         "channel_id": v["snippet"]["channelId"], "subs": ch.get("subs"), "views": views,
                         "channel_avg": round(avg) if avg else None,
                         "ratio": round(views / avg, 1) if avg else None, "duration": dur,
@@ -219,17 +220,35 @@ def gems_text(items: list[dict]) -> str:
                         f"{_k(v['channel_avg'])} → {v['ratio']}x | {v['published']}" for v in items))
 
 
+TR_CHARS = re.compile(r"[çğışöüÇĞİŞÖÜ]")
+TR_WORDS = re.compile(r"\b(ve|bir|bu|nasıl|neden|için|ile|adam|kadın|tarihin|dünyanın|olan|en|kim|milyon|soygun|"
+                      r"dolandırıcı|hikayesi|hikâyesi|gerçek|yıl)\b", re.I)
+
+
+def is_turkish(v: dict) -> bool:
+    if v.get("lang"):
+        return v["lang"].startswith("tr")
+    t = v.get("title", "")
+    return bool(TR_CHARS.search(t) or len(TR_WORDS.findall(t)) >= 2)
+
+
 def check_saturation(query: str) -> dict:
-    """Konu YouTube'da ne kadar yapılmış: en çok izlenen uzun videolar ve doygunluk kararı."""
+    """Konu YouTube'da ne kadar yapılmış. Ölçü Türkçe YouTube: son birkaç yılda bir Türkçe videoda sınırı
+    geçmişse doymuş sayılır. Yabancıda çok izlenmiş olması iyi işarettir, eleme sebebi değildir."""
     cfg = settings()
+    years = float(load_settings().get("turkish_window_years") or 2)
+    since = (_now() - timedelta(days=365 * years)).date().isoformat()
     own = _own_channel_id()
     rs = [v for v in search(query, max_results=15) if v["long"] and v["channel_id"] != own]
-    rs.sort(key=lambda v: v["views"], reverse=True)
-    top = rs[0] if rs else None
-    gem = next((v for v in sorted(rs, key=lambda v: v["ratio"] or 0, reverse=True)
+    tr = sorted([v for v in rs if is_turkish(v)], key=lambda v: v["views"], reverse=True)
+    foreign = sorted([v for v in rs if not is_turkish(v)], key=lambda v: v["views"], reverse=True)
+    recent_big = [v for v in tr if v["views"] > cfg["max_views"] and v["published"] >= since]
+    old_big = [v for v in tr if v["views"] > cfg["max_views"] and v["published"] < since]
+    gem = next((v for v in sorted(tr, key=lambda v: v["ratio"] or 0, reverse=True)
                 if v["ratio"] and v["ratio"] >= cfg["gem_ratio"] and v["views"] <= cfg["max_views"]), None)
-    return {"query": query, "max_views": top["views"] if top else 0, "top": rs[:3], "gem": gem,
-            "saturated": bool(top and top["views"] > cfg["max_views"])}
+    return {"query": query, "max_views": tr[0]["views"] if tr else 0, "top": tr[:3], "foreign": foreign[:2],
+            "gem": gem, "saturated": bool(recent_big), "blocker": recent_big[0] if recent_big else None,
+            "old_big": old_big[0] if old_big else None}
 
 
 def _k(n) -> str:

@@ -88,12 +88,12 @@
       <h3>Yeni konular öner</h3>
       <div class="form">
         <label>Yapay zekâ <select class="prov" id="t-prov"></select></label>
-        <label>Kaç tane <input type="number" id="t-count" value="8" min="1" max="20"></label>
+        <label>Kaç tane <input type="number" id="t-count" value="10" min="1" max="20"></label>
         <label>Format <select id="t-format"><option>sadece uzun video</option><option>karışık</option><option>sadece Shorts</option></select></label>
         <label class="full">Ek istek (isteğe bağlı) <input id="t-extra" placeholder="ör. 90'larda geçen dolandırıcılık hikâyeleri"></label>
         <label class="check"><input type="checkbox" id="t-search" checked> Gemini Google Arama'ya da baksın (gündem, başka kanallar)</label>
       </div>
-      <button class="primary" id="t-btn">Konu öner</button>
+      <div class="row gap"><button class="primary" id="t-btn">Konu öner</button><button class="ghost" id="t-guide">Konu editörü talimatını düzenle</button></div>
       <p class="muted small">Nasıl çalışır: önce referans kanalların videolarına ve YouTube'daki "fırsat videolarına" (kanalının normalinin çok üstünde tutmuş ama doymamış videolar) bakılır. Sonra yapay zekâ nişine uyan konuları önerir. En son her konu YouTube'da aranır, belirlediğin sınırın üstünde izlenmiş olanlar elenir. Bir öneri turu YouTube'un günlük ücretsiz kotasının yaklaşık beşte birini kullanır.</p>
       <div id="t-notes" class="small mt" hidden></div>
     </div>

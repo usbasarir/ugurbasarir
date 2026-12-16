@@ -265,16 +265,23 @@ $("#rc-check").addEventListener("click", async () => {
 });
 
 let topicView = "";
+$("#t-guide").addEventListener("click", () => { guideId = "konu-editoru"; showTab("profil");
+  setTimeout(() => $("#guide-text").scrollIntoView({ behavior: "smooth", block: "center" }), 300); });
 $$("#t-view button").forEach((b) => b.addEventListener("click", () => {
   $$("#t-view button").forEach((x) => x.classList.toggle("active", x === b)); topicView = b.dataset.s; loadTopics();
 }));
+const field = (label, v, cls = "") => (v ? `<div class="${cls}"><b>${label}:</b> ${esc(v)}</div>` : "");
+const scoreBadge = (t) => { const p = +t.puan; if (!p) return "";
+  return `<span class="score ${p >= 8 ? "good" : p >= 6 ? "warn" : "bad"}">${fmt(p, 0)}/10</span>`; };
 const ytLink = (v) => `<a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a>`;
 function ytEvidence(y) {
   if (!y) return "";
   const parts = [];
   if (y.gem) parts.push(`<div class="up"><b>Fırsat:</b> ${ytLink(y.gem)} · ${esc(y.gem.channel)} · ${compact(y.gem.views)} izlenme, kanal ortalaması ${compact(y.gem.channel_avg)} → <b>${fmt(y.gem.ratio, 1)}x</b></div>`);
   if (y.top?.length) parts.push(`<div class="muted"><b>YouTube'da en çok izlenen</b> ("${esc(y.query)}"): ` + y.top.map((v) => `${ytLink(v)} (${esc(v.channel)}, ${compact(v.views)})`).join(" · ") + `</div>`);
-  else parts.push(`<div class="muted"><b>YouTube:</b> "${esc(y.query)}" aramasında uzun video yok, konu boş.</div>`);
+  else parts.push(`<div class="muted"><b>Türkçe YouTube:</b> "${esc(y.query)}" aramasında Türkçe uzun video yok.</div>`);
+  if (y.old_big) parts.push(`<div class="muted"><b>Eskiden yapılmış:</b> ${ytLink(y.old_big)} (${esc(y.old_big.channel)}, ${compact(y.old_big.views)}, ${esc(y.old_big.published.slice(0, 4))})</div>`);
+  if (y.foreign?.length) parts.push(`<div class="muted"><b>Yabancıda:</b> ` + y.foreign.map((v) => `${ytLink(v)} (${esc(v.channel)}, ${compact(v.views)})`).join(" · ") + `</div>`);
   return parts.join("");
 }
 async function loadTopics() {
@@ -282,7 +289,11 @@ async function loadTopics() {
   const ts = await api(`/api/topics?status=${topicView}`);
   let html = "", lastBatch = null;
   for (const t of ts) {
-    if (!topicView && t.batch_id !== lastBatch) { html += `<div class="batch-h">${new Date(t.created_at).toLocaleString("tr-TR")} · ${esc(t.provider)}</div>`; lastBatch = t.batch_id; }
+    if (!topicView && t.batch_id !== lastBatch) {
+      html += `<div class="batch-h">${new Date(t.created_at).toLocaleString("tr-TR")} · ${esc(t.provider)}</div>`;
+      if (t.batch_summary) html += `<div class="card hint md">${md(t.batch_summary)}</div>`;
+      lastBatch = t.batch_id;
+    }
     const stBtns = topicView === "saved" ? `<button class="small st" data-st="">Kayıttan çıkar</button>`
       : topicView === "removed" ? `<button class="small st" data-st="">Geri al</button>`
       : `<button class="small st" data-st="saved">⭐ Sonrası için kaydet</button><button class="small st ghost danger" data-st="removed">Kaldır, bir daha önerme</button>`;
@@ -294,11 +305,15 @@ async function loadTopics() {
         <div class="row gap">${stBtns}</div>
         <button class="small to-script">Senaryoya dönüştür</button>
       </div>
+      <div class="row gap">${scoreBadge(t)}${t.karar ? `<span class="pill ${/^yap/i.test(t.karar) ? "good" : /^ele/i.test(t.karar) ? "bad" : "warn"}">${esc(t.karar)}</span>` : ""}
+        ${t.format ? `<span class="pill live">${esc(t.format)}</span>` : ""}${t.malzeme_dk ? `<span class="pill live">malzeme ~${esc(t.malzeme_dk)} dk</span>` : ""}${t.kaynak ? `<span class="pill live">kaynak: ${esc(t.kaynak)}</span>` : ""}</div>
+      ${t.baslik_fikri ? `<div><b>Başlık fikri:</b> ${esc(t.baslik_fikri)}</div>` : ""}
       ${t.hook ? `<div class="hook">“${esc(t.hook)}”</div>` : ""}
-      <div><b>Neden:</b> ${esc(t.reason)}</div>
-      ${t.kanit ? `<div class="muted"><b>Kanıt:</b> ${esc(t.kanit)}</div>` : ""}
+      ${field("Karakter", t.karakter)}${field("Karşısındaki güç", t.karsi_guc)}${field("Hikâye", t.hikaye)}
+      ${field("Kapak", t.kapak)}${field("Neden izletir", t.reason)}${field("Zayıf yanı", t.zayif_yan || t.risk, "muted")}
+      ${field("Türkçe YouTube durumu", t.turkce_durum, "muted")}${t.kanit ? field("Kanıt", t.kanit, "muted") : ""}
       ${ytEvidence(t.youtube)}
-      ${t.risk ? `<div class="muted"><b>Risk:</b> ${esc(t.risk)}</div>` : ""}
+      ${Array.isArray(t.sahneler) && t.sahneler.length ? `<details><summary>Sahne iskeleti (${t.sahneler.length})</summary><ol>${t.sahneler.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></details>` : ""}
     </div>`;
   }
   const empty = { "": "Henüz öneri yok.", saved: "Kaydedilen konu yok.", removed: "Kaldırılan konu yok." }[topicView];

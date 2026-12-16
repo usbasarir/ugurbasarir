@@ -115,25 +115,24 @@ def _parse_json_list(text: str) -> list[dict] | None:
         return None
 
 
-TOPIC_RULES = """KONU SEÇME KURALLARIN (sırayla uygula, birine takılan öneriyi yazma):
-1. NİŞ: Kanal belli bir nişe oturtuluyor. Profildeki "Kanalın nişi" tanımı kesin sınırdır. Her öneri bu tanımın
-   tam içinde olmalı. "Genel ilginç bilgi", "şaşırtıcı gerçekler", nişin kenarından geçen konu YASAK. Emin değilsen önerme.
-2. KANIT: Her öneri şu üçünden en az birine dayanmalı ve rakamıyla yazılmalı:
-   a) FIRSAT VİDEOLARI listesindeki bir video (kanalının normalinin çok üstünde tutmuş, doymamış konu): en güçlü kanıt.
-   b) Referans kanalların normalinin üstünde tutmuş bir videosu.
-   c) Bu kanalın kendi tutan videosu (etkileşimli izlenme ve kat skoruyla).
-   Rakam uydurma; listede olmayan video ya da izlenme yazma.
-3. DOYGUNLUK: YouTube'da 100 binden fazla izlenmiş konuyu önerme; o konu doymuştur. Uygulama her öneriyi YouTube'da
-   arayıp kontrol edecek ve doymuş olanları eleyecek; bu yüzden "arama" alanına konuyu YouTube'da bulduracak 2-5
-   kelimelik Türkçe arama yaz (kişi/olay adı + ana kelime).
-4. REFERANS KANALLAR: Bentropi, Baso gibi referans kanallar bir konuyu yaptıysa aynı açıyla önerme. Yaptıkları üzerinden
-   2 yıldan fazla geçtiyse ya da açı belirgin şekilde farklıysa önerebilirsin; bunu "kanit" alanında tarihiyle yaz.
-5. KANALIN KENDİSİ: Kanalın zaten yaptığı konuyu önerme.
-6. GERİ BİLDİRİM: Kaldırılan ve beğenilmeyen önerileri ve nedenlerini oku; onlara benzeyen hiçbir şey önerme.
-   Beğenilen ve kaydedilenler, aradığı türün örnekleridir.
-7. KILAVUZ: Uzun video kılavuzundaki "Kanal merceği" ve "Konu seçimi" ölçütlerinden geçmeyeni önerme
-   (tanıdık başlangıç + tahmin edilmesi zor cevap; masa başından araştırılabilir; mevcut görsellerle anlatılabilir).
-8. SOMUTLUK: Belli bir kişi, olay, şirket ya da yer etrafında kurulan, tek cümlede anlatılabilen bir hikâye öner."""
+DATA_RULES = """UYGULAMANIN VERDİĞİ VERİLERİ NASIL KULLANACAKSIN
+- REFERANS KANALLAR ve FIRSAT VİDEOLARI listeleri YouTube'dan gerçek rakamlardır. Bir konunun Türkçe YouTube
+  durumunu yazarken önce bunlara bak; listede yoksa ve emin değilsen "kontrol et" yaz. Rakam uydurma.
+- FIRSAT VİDEOLARI: kanalının normalinin çok üstünde tutmuş ama doymamış videolar; konunun potansiyelli olduğunu gösterir.
+- Kanalın kendi videolarını ve talimattaki yapılan/elenen listesini tekrar önerme. Kaldırılan ve beğenilmeyen
+  önerilere benzeyen hiçbir şey önerme.
+- Her konu için "arama" alanına konuyu YouTube'da bulduracak 2-5 kelimelik arama yaz (karakterin adı + olayın
+  ana kelimesi). Uygulama her konuyu Türkçe YouTube'da arayacak ve son yıllarda çok izlenmiş olanları eleyecek.
+
+PUAN VE DERİNLİK
+- "puan": 1-10 arası. İyi konu ölçütlerinin kaçını ne kadar güçlü karşıladığına göre dürüst ver; 8 ve üstü
+  nadir olmalı. Zayıf konuya yüksek puan verme.
+- "malzeme_dk": Hikâyenin gerçek malzemesi kaç dakikalık bir videoyu sıkmadan doldurur? Sahne sayısı, dönemeçler
+  ve kaynak derinliğine göre tahmin et. Kısa video (10-12 dk) için bile malzeme en az {min_depth} dakikayı
+  dolduracak derinlikte olmalı; kısa video sığ hikâye demek değil, sıkı kurgu demek. {min_depth} dakikayı
+  dolduramayacak, tek olaylık, birkaç cümlede biten konuları hiç yazma.
+- "sahneler": Hikâyenin sahne sahne iskeleti (kim olduğu, fikrin doğuşu, hazırlık, uygulama, büyüme, hata ya da
+  ihanet, yakalanma ya da kaçış). Derinliği bununla kanıtla."""
 
 
 def _search_queries(provider: str, n: int = 6) -> list[str]:
@@ -150,6 +149,16 @@ def _search_queries(provider: str, n: int = 6) -> list[str]:
 (ör. "ünlü dolandırıcı hikayesi" gibi). Yanıt: ```json ["...", "..."]```""", search=False)
     qs = _parse_json_list(r["text"]) or []
     return [str(q) for q in qs if isinstance(q, str)][:n]
+
+
+def _parse_json_obj(text: str):
+    """```json``` bloğundaki nesneyi ya da listeyi okur."""
+    m = re.search(r"```(?:json)?\s*(.*?)```", text, re.S)
+    raw = m.group(1) if m else (text[text.find("{"):text.rfind("}") + 1] if "{" in text else text)
+    try:
+        return json.loads(raw)
+    except json.JSONDecodeError:
+        return _parse_json_list(text)
 
 
 def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "karışık",
@@ -178,25 +187,25 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
             research_text += "\n\n" + research.gems_text(gem_items)
         except Exception as e:  # noqa: BLE001
             notes.append(f"Fırsat araması yapılamadı: {e}")
-    if not db.get_profile().get("nis", "").strip():
-        notes.append("Kanal profili'nde 'Kanalın nişi' boş; öneriler nişe oturmayabilir.")
+    if "Bu varsayılan, genel bir taslak" in load_prompt("konu-editoru") and not db.get_profile().get("nis", "").strip():
+        notes.append("Konu editörü talimatı henüz yazılmadı (Kanal profili → Kurallarım ve dilim → Konu editörü "
+                     "talimatı). Öneriler genel kalabilir.")
 
-    system = f"""Sen Uğur'un YouTube kanalının konu editörüsün. İşin, nişin içinde kalan, kanıtı olan ve henüz
-doymamış UZUN VİDEO konuları bulmak. Kötü konu önermektense az konu öner.
+    cfg = load_settings()
+    min_depth = int(cfg.get("min_depth_minutes") or 15)
+    system = f"""{load_prompt('konu-editoru')}
 
-{TOPIC_RULES}
+{DATA_RULES.format(min_depth=min_depth)}
 
-Hook'u Uğur'un kurallarına göre yaz (uzun video açılış kalıbı). Uydurma rakam ya da kaynak yazma.
-{CHAT_TONE}
-
-{_voice()}
+=== UZUN VİDEO KURALLARI (başlık ve açılış ayrıntısı bu dille) ===
+{load_prompt('uzun-form-senaryo')}
 
 {TOOL_NOTE}"""
-    want = count + 6  # bir kısmı doygunluk kontrolünde elenecek
-    user = f"""KANAL SAHİBİNİN PROFİLİ (niş tanımı burada):
+    want = max(count + 6, 12)  # bir kısmı derinlik ve doygunluk kontrolünde elenecek
+    user = f"""KANAL SAHİBİNİN PROFİLİ:
 {_profile_text()}
 
-GERİ BİLDİRİMLER:
+GERİ BİLDİRİMLER (uygulamadaki 👍/👎, yorumlar, kaydedilen ve kaldırılan öneriler):
 {_feedback_text()}
 
 {research_text.strip() or "(YouTube araştırması yapılamadı: referans kanal ve fırsat listesi yok.)"}
@@ -204,22 +213,47 @@ GERİ BİLDİRİMLER:
 KANAL VERİLERİ:
 {stats.channel_summary()}
 
-İSTEK: {want} konu öner. Format: {fmt}. Kurallara uymayan konu yazmaktansa daha az yaz.
+İSTEK: {want} konu öner (uygulama derinliği ve doygunluğu kontrol edip en iyi {count} tanesini gösterecek).
+Format: {fmt}.
 {('Ek istek: ' + extra) if extra else ''}
 
-Yanıtını SADECE aşağıdaki biçimde bir JSON listesi olarak ver (```json bloğu içinde):
-[{{"baslik": "konunun kısa adı", "format": "Uzun",
-  "hook": "kanalın tarzında açılış cümlesi",
-  "neden": "nişe nasıl oturuyor ve neden tutar, somut",
-  "kanit": "dayandığı video/kanal, izlenmesi, normalinin kaç katı, tarihi",
-  "risk": "zayıf yanı ya da dikkat edilecek şey",
-  "arama": "YouTube'da bu konuyu bulduracak 2-5 kelimelik Türkçe arama"}}]"""
+Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```json bloğu içinde):
+{{"konular": [{{
+  "baslik": "konunun kısa adı (karakter + olay)",
+  "karakter": "kim olduğu ve hikâyedeki rolü",
+  "karsi_guc": "kimi alt ettiği",
+  "hikaye": "ne yaptığı, 2-3 cümle, sonucu ele verme",
+  "acilis": "ilk cümlede kullanılabilecek tuhaf, somut ayrıntı",
+  "kapak": "tek görüntüde ne anlatılır",
+  "neden_izletir": "hangi son videoya benziyor ve neden",
+  "zayif_yan": "elenen konulardaki risklerden biri var mı",
+  "baslik_fikri": "tek vaatli başlık",
+  "sure": "Uzun (~20 dk)" ya da "Kısa (10-12 dk)",
+  "turkce_durum": "Türkçe YouTube'da yapıldı mı, kim, ne kadar izlendi, ne zaman; emin değilsen 'kontrol et'",
+  "kaynak": "Güçlü / Orta / Zayıf",
+  "karar": "Yap / Açıyı değiştir / Ele",
+  "puan": 1-10,
+  "malzeme_dk": sayı,
+  "sahneler": ["sahne 1", "sahne 2", "..."],
+  "arama": "YouTube araması"
+}}],
+ "ozet": "En güçlü üç konu sırayla ve net önerin (Markdown, kısa)"}}"""
     r = llm.ask(provider, system, user, search=search)
-    items = _parse_json_list(r["text"]) or []
+    data = _parse_json_obj(r["text"])
+    items = (data.get("konular") if isinstance(data, dict) else data) or []
+    summary = data.get("ozet", "") if isinstance(data, dict) else ""
 
-    # YouTube'da doygunluk kontrolü: 100 binden fazla izlenmiş konuları ele
-    kept, dropped = [], []
+    kept, dropped, shallow = [], [], []
     for it in items:
+        if not isinstance(it, dict):
+            continue
+        try:
+            depth = float(it.get("malzeme_dk") or 0)
+        except (TypeError, ValueError):
+            depth = 0
+        if depth and depth < min_depth:
+            shallow.append(f"{it.get('baslik', '')} (~{depth:.0f} dk)")
+            continue
         yt = None
         if can_research and it.get("arama"):
             try:
@@ -229,15 +263,24 @@ Yanıtını SADECE aşağıdaki biçimde bir JSON listesi olarak ver (```json bl
                     notes.append("YouTube günlük arama kotası doldu; kalan öneriler kontrol edilmeden gösterildi.")
                     can_research = False
         if yt and yt["saturated"]:
-            dropped.append(f"{it.get('baslik', '')} ({research._k(yt['max_views'])})")
+            b = yt["blocker"]
+            dropped.append(f"{it.get('baslik', '')} ({b['channel']}, {research._k(b['views'])}, {b['published'][:4]})")
             continue
         it["_yt"] = yt
         kept.append(it)
-    kept.sort(key=lambda it: 0 if (it["_yt"] or {}).get("gem") else 1)  # fırsat kanıtı olanlar önce
+
+    def rank(it):
+        try:
+            p = float(it.get("puan") or 0)
+        except (TypeError, ValueError):
+            p = 0
+        return (str(it.get("karar", "")).lower().startswith("ele"), -p)
+    kept.sort(key=rank)
     kept = kept[:count]
+    if shallow:
+        notes.append(f"Derinliği {min_depth} dakikayı doldurmadığı için elenen: " + "; ".join(shallow))
     if dropped:
-        notes.append(f"YouTube'da {research._k(research.settings()['max_views'])} izlenmeyi geçtiği için elenen: "
-                     + "; ".join(dropped))
+        notes.append("Türkçe YouTube'da son yıllarda çok izlendiği için elenen: " + "; ".join(dropped))
 
     batch = uuid.uuid4().hex[:8]
     with db.tx() as c:
@@ -245,11 +288,13 @@ Yanıtını SADECE aşağıdaki biçimde bir JSON listesi olarak ver (```json bl
             c.execute(
                 "INSERT INTO topics(batch_id, created_at, provider, title, format, hook, reason, extra, status) "
                 "VALUES (?,?,?,?,?,?,?,?, '')",
-                (batch, db.now_iso(), r["model"], it.get("baslik", ""), it.get("format", "Uzun"),
-                 it.get("hook", ""), it.get("neden", ""),
-                 json.dumps({"kanit": it.get("kanit", ""), "risk": it.get("risk", ""), "arama": it.get("arama", ""),
-                             "youtube": it.get("_yt")}, ensure_ascii=False)))
-    return {"batch": batch, "items": list_topics(batch=batch) if kept else [],
+                (batch, db.now_iso(), r["model"], it.get("baslik", ""), it.get("sure", "Uzun"),
+                 it.get("acilis", ""), it.get("neden_izletir", ""),
+                 json.dumps({k: v for k, v in it.items() if k not in ("baslik", "acilis", "neden_izletir", "_yt")}
+                            | {"youtube": it.get("_yt")}, ensure_ascii=False)))
+    if summary:
+        db.set_meta("batch_summary:" + batch, summary)
+    return {"batch": batch, "items": list_topics(batch=batch) if kept else [], "summary": summary,
             "raw": None if items else r["text"], "model": r["model"], "notes": notes}
 
 
@@ -258,8 +303,13 @@ def list_topics(batch: str | None = None, status: str = "", limit: int = 200) ->
         rs = db.rows("SELECT * FROM topics WHERE batch_id=? ORDER BY id", (batch,))
     else:
         rs = db.rows("SELECT * FROM topics WHERE COALESCE(status,'')=? ORDER BY id DESC LIMIT ?", (status, limit))
+    summaries = {}
     for r in rs:
         r.update(json.loads(r.pop("extra") or "{}"))
+        b = r["batch_id"]
+        if b not in summaries:
+            summaries[b] = db.get_meta("batch_summary:" + b, "")
+        r["batch_summary"] = summaries[b]
     return rs
 
 
@@ -275,28 +325,49 @@ def vote_topic(topic_id: int, vote: int | None = None, note: str | None = None, 
 
 
 def check_topic(topic: str, provider: str | None = None) -> dict:
-    """Bir konu fikrini kanalın geçmişine ve kurallara göre değerlendirir."""
+    """Bir konu fikrini konu editörü talimatına, kanalın geçmişine ve YouTube'daki gerçek duruma göre değerlendirir."""
+    from . import research, youtube
+    from .config import DEMO
+
     provider = _provider(provider, "topics_provider")
-    system = f"""Sen bu YouTube kanalının konu editörüsün. Bir konu fikrini dürüstçe değerlendir:
-Yap / Açıyı değiştir / Ele kararı ver, gerekçesini somut söyle. Zayıfsa daha güçlü bir açı öner.
-Kanal bu konuyu ya da çok benzerini daha önce yaptı mı, başlık listesine bakarak söyle.
-Biliyorsan başka kanalların bu konuyu yapıp yapmadığını ve ne kadar tuttuğunu söyle; emin değilsen uydurma.
+    yt_text = ""
+    if not DEMO and youtube.is_connected():
+        try:
+            y = research.check_saturation(topic)
+            lines = [f"- {v['title']} | {v['channel']} | {research._k(v['views'])} | {v['published']}" for v in y["top"]]
+            lines += [f"- (yabancı) {v['title']} | {v['channel']} | {research._k(v['views'])}" for v in y["foreign"]]
+            yt_text = "YOUTUBE'DA BU KONU (gerçek arama sonuçları):\n" + ("\n".join(lines) or "- Sonuç yok")
+            if y["saturated"]:
+                yt_text += "\nUYGULAMA KARARI: Türkçe YouTube'da son yıllarda sınırın üstünde izlenmiş; doymuş say."
+        except Exception as e:  # noqa: BLE001
+            yt_text = f"(YouTube araması yapılamadı: {e})"
+    system = f"""{load_prompt('konu-editoru')}
 
-{CHAT_TONE}
+Şimdi tek bir konu fikrini bu talimata göre dürüstçe değerlendir. Zayıf fikri yumuşatma.
+Kanal bu konuyu ya da çok benzerini yaptı mı, başlık listesine bakarak söyle. Rakam uydurma.
 
-{_voice()}
+{DATA_RULES.format(min_depth=int(load_settings().get("min_depth_minutes") or 15))}
+
+=== UZUN VİDEO KURALLARI ===
+{load_prompt('uzun-form-senaryo')}
 
 {TOOL_NOTE}"""
     user = f"""KONU FİKRİ: {topic}
 
+{yt_text}
+
 KANAL SAHİBİNİN PROFİLİ:
 {_profile_text()}
+
+GERİ BİLDİRİMLER:
+{_feedback_text()}
 
 KANAL VERİLERİ:
 {stats.channel_summary()}
 
-Yanıt biçimi (Markdown): **Karar**, **Kanalda daha önce yapıldı mı**, **Başka kanallar**, **Neden**,
-**Önerilen açı ve hook** (Shorts ise bir, uzun video ise bir başlık + açılış cümlesi)."""
+Yanıt biçimi (Markdown): **Karar** (Yap / Açıyı değiştir / Ele) ve **Puan** (1-10), **Malzeme** (kaç dakikayı
+doldurur, sahne iskeleti), **Karakter / Karşısındaki güç / Hikâye**, **Türkçe YouTube durumu**, **Zayıf yanı**,
+**Önerilen açı, başlık fikri ve açılış ayrıntısı**."""
     return llm.ask(provider, system, user)
 
 
