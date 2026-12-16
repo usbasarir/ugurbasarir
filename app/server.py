@@ -39,7 +39,8 @@ def status():
             for j in ("hourly", "daily")}
     return {"demo": DEMO, "youtube": youtube.auth_status(), "channel": db.one("SELECT * FROM channel"),
             "providers": llm.configured(), "last_sync": last,
-            "video_count": db.one("SELECT COUNT(*) n FROM videos")["n"]}
+            "video_count": db.one("SELECT COUNT(*) n FROM videos")["n"],
+            "revenue_currency": db.get_meta("revenue_currency", "USD")}
 
 
 @app.get("/api/settings")

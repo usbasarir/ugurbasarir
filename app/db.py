@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS video_stats (
     revenue REAL, updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS profile (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS topics (
     id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT, created_at TEXT, provider TEXT,
     title TEXT, format TEXT, hook TEXT, reason TEXT, extra TEXT, vote INTEGER DEFAULT 0,
@@ -110,6 +111,17 @@ def now_iso() -> str:
 
 def get_profile() -> dict:
     return {r["key"]: r["value"] for r in rows("SELECT key, value FROM profile")}
+
+
+def get_meta(key: str, default: str | None = None) -> str | None:
+    r = one("SELECT value FROM meta WHERE key=?", (key,))
+    return r["value"] if r else default
+
+
+def set_meta(key: str, value: str) -> None:
+    with tx() as c:
+        c.execute("INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                  (key, value))
 
 
 def set_profile(values: dict) -> None:

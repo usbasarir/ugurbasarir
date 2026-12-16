@@ -12,7 +12,7 @@ import urllib.request
 from datetime import date, datetime, timedelta, timezone
 
 from . import db
-from .config import CLIENT_SECRET_FILE, TOKEN_FILE
+from .config import CLIENT_SECRET_FILE, TOKEN_FILE, load_settings
 
 SCOPES = [
     "https://www.googleapis.com/auth/youtube.readonly",
@@ -235,7 +235,7 @@ CORE = ["views", "estimatedMinutesWatched", "averageViewDuration", "averageViewP
         "likes", "comments", "shares", "subscribersGained", "subscribersLost"]
 
 
-def sync_analytics(days: int = 120) -> str:
+def sync_analytics(days: int = 120, currency: str = "USD") -> str:
     from googleapiclient.errors import HttpError
 
     api = _analytics_api()
@@ -271,13 +271,13 @@ def sync_analytics(days: int = 120) -> str:
     try:
         try:
             h, data = _query(api, start=start, end=end, dims="day,creatorContentType",
-                             required=["estimatedRevenue"], optional=rev[1:], sort="day")
+                             required=["estimatedRevenue"], optional=rev[1:], sort="day", currency=currency)
             split = True
         except HttpError as e:
             if e.resp.status != 400:
                 raise
             h, data = _query(api, start=start, end=end, dims="day",
-                             required=["estimatedRevenue"], optional=rev[1:], sort="day")
+                             required=["estimatedRevenue"], optional=rev[1:], sort="day", currency=currency)
             split = False
         with db.tx() as con:
             for row in data:
@@ -304,7 +304,8 @@ def sync_analytics(days: int = 120) -> str:
     revenue = {}
     try:
         rh, rdata = _query(api, start=start_all, end=end, dims="video", required=["estimatedRevenue"],
-                           optional=[], sort="-estimatedRevenue", maxResults=200)
+                           optional=[], sort="-estimatedRevenue", maxResults=200,
+                           currency=currency)
         revenue = {row[0]: row[1] for row in rdata}
     except HttpError:
         pass
@@ -339,7 +340,14 @@ def sync_daily() -> None:
     with _sync_lock:
         try:
             first_run = db.one("SELECT COUNT(*) AS n FROM daily")["n"] == 0
-            note = sync_analytics(days=365 if first_run else 60)
+            cur = (load_settings().get("currency") or "USD").upper()
+            # Para birimi değiştiyse eski gelir kayıtlarını silip bir yıllık geliri yeniden çek
+            currency_changed = db.get_meta("revenue_currency", "USD") != cur
+            if currency_changed:
+                with db.tx() as con:
+                    con.execute("DELETE FROM daily_revenue")
+            note = sync_analytics(days=365 if first_run or currency_changed else 60, currency=cur)
+            db.set_meta("revenue_currency", cur)
             db.log("daily", True, note or "tamam")
         except Exception as e:  # noqa: BLE001
             db.log("daily", False, str(e))

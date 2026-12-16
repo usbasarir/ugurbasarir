@@ -10,6 +10,16 @@ const compact = (n) => (n == null ? "–" : new Intl.NumberFormat("tr-TR", { not
 const PROV = { gemini: "Gemini", claude: "Claude", openai: "ChatGPT" };
 const TYPE = { short: "Shorts", long: "Uzun", live: "Canlı", other: "Diğer" };
 const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+// Gelir hangi para biriminde kayıtlı (YouTube'dan TL çekilir; eski kayıtlar dolar olabilir)
+const revCur = () => STATE.dash?.revenue_currency || STATE.status?.revenue_currency || "USD";
+const money = (v, d) => v == null || isNaN(v) ? "–" : new Intl.NumberFormat("tr-TR", { style: "currency", currency: revCur(),
+  maximumFractionDigits: d ?? (Math.abs(v) < 100 ? 2 : 0), minimumFractionDigits: d ?? (Math.abs(v) < 100 ? 2 : 0) }).format(v);
+const showShorts = () => !!STATE.settings?.show_shorts;
+const SERIES = () => showShorts() ? [["short", "Shorts", "--series-2"], ["long", "Uzun video", "--series-1"]] : [["long", "Uzun video", "--series-1"]];
+function legends() {
+  const html = SERIES().length > 1 ? SERIES().map(([, l, c]) => `<span class="lg" style="background:var(${c})"></span>${l}`).join(" ") : "";
+  $$("#tab-panel .legend").forEach((el) => { el.innerHTML = html; el.hidden = !html; });
+}
 let STATE = { status: null, settings: null, days: 28, dailyMetric: "views", dash: null, script: null, version: null };
 const charts = {};
 
@@ -81,35 +91,42 @@ $$("#daily-metric button").forEach((b) => b.addEventListener("click", () => {
 async function loadDashboard() {
   const d = (STATE.dash = await api(`/api/dashboard?days=${STATE.days}`));
   $("#range-label").textContent = `${d.range.start} – ${d.range.end} · önceki ${d.range.days} günle kıyas`;
-  drawKpis(d); drawDaily(); drawHourly(d.hourly); drawRevenue(d);
-  $("#top-table").innerHTML = `<tr><th>Video</th><th>Tür</th><th class="num">Günlük ort.</th><th class="num">Toplam</th></tr>` +
+  legends(); drawKpis(d); drawDaily(); drawHourly(d.hourly); drawRevenue(d);
+  const st = showShorts();
+  $("#top-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th class="num">Günlük ort.</th><th class="num">Toplam</th><th class="num">RPM</th></tr>` +
     d.top.filter((v) => v.views_per_day >= 0 && v.age_days <= 60).slice(0, 8).map((v) =>
-      `<tr><td>${esc(v.title)}</td><td><span class="pill ${v.content_type}">${TYPE[v.content_type]}</span></td>
-       <td class="num">${fmt(v.views_per_day)}</td><td class="num">${fmt(v.public_views)}</td></tr>`).join("");
+      `<tr><td>${esc(v.title)}</td>${st ? `<td><span class="pill ${v.content_type}">${TYPE[v.content_type]}</span></td>` : ""}
+       <td class="num">${fmt(v.views_per_day)}</td><td class="num">${fmt(v.public_views)}</td><td class="num">${money(v.rpm, 2)}</td></tr>`).join("");
 }
 
 function drawKpis(d) {
-  const cols = [
-    ["İzlenme", (r) => r.v], ["Etkileşimli izlenme", (r) => r.ev], ["İzlenme süresi (saat)", (r) => (r.mw ?? 0) / 60],
-    ["Ort. izlenme oranı", (r) => r.avp, (v) => "%" + fmt(v, 1)], ["Abone (net)", (r) => (r.sg ?? 0) - (r.sl ?? 0)],
-    ["Tahmini gelir", (r) => r.rev, (v) => "$" + fmt(v, 2)], ["RPM", (r) => r.rpm, (v) => "$" + fmt(v, 2)],
+  const tiles = [
+    ["Tahmini gelir", (r) => r.rev, money], ["RPM", (r) => r.rpm, (v) => money(v, 2)],
+    ["İzlenme", (r) => r.v], ["Etkileşimli izlenme", (r) => r.ev],
+    ["İzlenme süresi", (r) => (r.mw ?? 0) / 60, (v) => compact(v) + " sa"],
+    ["Abone (net)", (r) => (r.sg ?? 0) - (r.sl ?? 0), (v) => (v > 0 ? "+" : "") + compact(v)],
   ];
-  let html = `<div></div>` + cols.map((c) => `<div class="h">${c[0]}</div>`).join("");
-  for (const [t, label] of [["short", "Shorts"], ["long", "Uzun video"]]) {
+  const rows = SERIES().map(([t, label]) => [t, label]);
+  if (!d.current.long && d.current.all) rows.push(["all", "Toplam"]);
+  $("#kpis").innerHTML = rows.map(([t, label]) => {
     const c = d.current[t] || {}, p = d.previous[t] || {};
-    html += `<div class="rowh"><span class="lg ${t === "short" ? "s1" : "s2"}"></span>${label}</div>`;
-    for (const [, get, f] of cols) {
+    const cells = tiles.map(([name, get, f]) => {
       const v = get(c), pv = get(p);
+      if (t === "all" && v == null) return "";
       const ch = v != null && pv ? ((v - pv) / Math.abs(pv)) * 100 : null;
-      html += `<div><div class="v">${v == null ? "–" : f ? f(v) : compact(v)}</div>
-        <div class="d ${ch == null ? "muted" : ch >= 0 ? "up" : "down"}">${ch == null ? "&nbsp;" : (ch >= 0 ? "▲ " : "▼ ") + fmt(Math.abs(ch), 0) + "%"}</div></div>`;
-    }
-  }
-  if (d.current.all) {
-    const a = d.current.all;
-    html += `<div class="rowh">Toplam</div>` + cols.map((c, i) => `<div>${i === 5 ? `<div class="v">$${fmt(a.rev, 2)}</div>` : i === 6 ? `<div class="v">$${fmt(a.rpm, 2)}</div>` : ""}</div>`).join("");
-  }
-  $("#kpis").innerHTML = html;
+      return `<div class="tile"><div class="h">${name}</div><div class="v">${v == null ? "–" : f ? f(v) : compact(v)}</div>
+        <div class="d ${ch == null ? "muted" : ch >= 0 ? "up" : "down"}">${ch == null ? "&nbsp;" : (ch >= 0 ? "▲ " : "▼ ") + fmt(Math.abs(ch), 0) + "% <span class=muted>önceki döneme göre</span>"}</div></div>`;
+    }).join("");
+    return (rows.length > 1 ? `<div class="tiles-h">${label}</div>` : "") + `<div class="tiles">${cells}</div>`;
+  }).join("");
+  const lc = d.current.long || d.current.all || {};
+  const note = [];
+  if (lc.rev_last && lc.rev_last < d.range.end)
+    note.push(`Gelir ve RPM ${lc.rev_last.split("-").reverse().join(".")} tarihine kadarki günlerden hesaplandı; YouTube son günlerin gelirini birkaç gün gecikmeyle yazıyor.`);
+  if (d.has_revenue && d.revenue_currency !== d.currency && !STATE.status?.demo)
+    note.push("Gelirler bir sonraki günlük çekimde TL olarak yenilenecek (Ayarlar → Verileri şimdi çek ile hemen yapabilirsin).");
+  $("#rev-note").textContent = note.join(" ");
+  $("#rev-note").hidden = !note.length;
 }
 
 function baseOpts(yFmt = compact) {
@@ -136,7 +153,7 @@ function drawDaily() {
   const m = STATE.dailyMetric;
   const dates = [...new Set(d.daily.map((r) => r.date))].sort();
   const conv = m === "minutes_watched" ? (v) => (v == null ? null : v / 60) : (v) => v;
-  const ds = [["short", "Shorts", "--series-1"], ["long", "Uzun video", "--series-2"]].map(([t, label, col]) => {
+  const ds = SERIES().map(([t, label, col]) => {
     const s = series(d.daily, t, m, (r) => r.date);
     return { label, data: dates.map((x) => conv(s.get(x) ?? null)), borderColor: css(col), backgroundColor: css(col),
       borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25 };
@@ -149,7 +166,7 @@ function drawHourly(rows) {
   const hours = [...new Set(rows.map((r) => r.ts))].sort();
   $("#hourly-empty").hidden = hours.length > 1;
   const lab = hours.map((ts) => { const d = new Date(ts); return d.toLocaleString("tr-TR", { weekday: "short", hour: "2-digit", minute: "2-digit" }); });
-  const ds = [["short", "Shorts", "--series-1"], ["long", "Uzun video", "--series-2"]].map(([t, label, col]) => {
+  const ds = SERIES().map(([t, label, col]) => {
     const s = series(rows, t, "views", (r) => r.ts);
     return { label, data: hours.map((h) => s.get(h) ?? 0), backgroundColor: css(col), borderColor: css("--surface-1"),
       borderWidth: { top: 2 }, borderRadius: 4, borderSkipped: "bottom", stack: "a", barPercentage: 0.9, categoryPercentage: 0.9, maxBarThickness: 28 };
@@ -163,35 +180,39 @@ function drawRevenue(d) {
   if (!d.has_revenue) return;
   const dates = [...new Set(d.revenue.map((r) => r.date))].sort();
   const types = [...new Set(d.revenue.map((r) => r.content_type))];
-  const defs = types.includes("short") ? [["short", "Shorts", "--series-1"], ["long", "Uzun video", "--series-2"]] : [["all", "Toplam", "--series-1"]];
+  const defs = types.includes("long") ? SERIES() : [["all", "Toplam", "--series-1"]];
+  $("#rev-title").textContent = `Günlük gelir (tahmini, ${revCur() === "TRY" ? "₺" : revCur()})`;
   const ds = defs.map(([t, label, col]) => {
     const s = series(d.revenue, t, "revenue", (r) => r.date);
     return { label, data: dates.map((x) => s.get(x) ?? null), borderColor: css(col), backgroundColor: css(col),
       borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25 };
   });
   chart("c-rev", { type: "line", data: { labels: dates.map((x) => x.slice(5).split("-").reverse().join(".")), datasets: ds },
-    options: baseOpts((v) => "$" + fmt(v, v < 10 ? 2 : 0)) });
+    options: baseOpts((v) => money(v, v < 10 ? 2 : 0)) });
 }
 
 /* ---------------------------------------------------------------- videolar */
-let vType = "";
+let vType = null;
 $$("#vtype button").forEach((b) => b.addEventListener("click", () => {
   $$("#vtype button").forEach((x) => x.classList.toggle("active", x === b)); vType = b.dataset.t; loadVideos();
 }));
 $("#vsort").addEventListener("change", loadVideos);
 async function loadVideos() {
-  const vs = await api(`/api/videos?sort=${$("#vsort").value}${vType ? "&type=" + vType : ""}`);
-  $("#video-table").innerHTML = `<tr><th>Video</th><th>Tür</th><th>Yayın</th><th class="num">İzlenme</th><th class="num">Etkileşimli</th>
+  $("#vtype").hidden = !showShorts();
+  const type = showShorts() ? vType : "long";
+  const vs = await api(`/api/videos?sort=${$("#vsort").value}${type ? "&type=" + type : ""}`);
+  const st = showShorts();
+  $("#video-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th>Yayın</th><th class="num">İzlenme</th><th class="num">Etkileşimli</th>
     <th class="num">İzlenme oranı</th><th class="num">Ort. süre</th><th class="num">Beğeni %</th><th class="num">Yorum</th><th class="num">Paylaşım</th>
-    <th class="num">Abone</th><th class="num">Gelir</th><th class="num">Kat skoru</th></tr>` +
+    <th class="num">Abone</th><th class="num">Gelir</th><th class="num">RPM</th><th class="num">Kat skoru</th></tr>` +
     vs.map((v) => `<tr><td><a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a></td>
-      <td><span class="pill ${v.content_type}">${TYPE[v.content_type] || v.content_type}</span></td>
+      ${st ? `<td><span class="pill ${v.content_type}">${TYPE[v.content_type] || v.content_type}</span></td>` : ""}
       <td>${new Date(v.published_at).toLocaleDateString("tr-TR")}</td>
       <td class="num">${fmt(v.public_views)}</td><td class="num">${fmt(v.engaged_views)}</td>
       <td class="num">${v.avg_view_pct == null ? "–" : "%" + fmt(v.avg_view_pct, 0)}</td>
       <td class="num">${v.avg_view_duration == null ? "–" : fmt(v.avg_view_duration) + " sn"}</td>
       <td class="num">${fmt(v.like_rate, 1)}</td><td class="num">${fmt(v.comments)}</td><td class="num">${fmt(v.shares)}</td>
-      <td class="num">${fmt(v.subs_gained)}</td><td class="num">${v.revenue == null ? "–" : "$" + fmt(v.revenue, 2)}</td>
+      <td class="num">${fmt(v.subs_gained)}</td><td class="num">${money(v.revenue)}</td><td class="num">${money(v.rpm, 2)}</td>
       <td class="num">${v.outlier == null ? "–" : `<b class="${v.outlier >= 2 ? "up" : v.outlier < 0.5 ? "down" : ""}">${fmt(v.outlier, 1)}x</b>`}</td></tr>`).join("");
 }
 
@@ -421,6 +442,7 @@ async function loadSettings() {
   const s = (STATE.settings = await api("/api/settings"));
   $("#k-gemini").value = s.gemini_key; $("#k-claude").value = s.anthropic_key; $("#k-openai").value = s.openai_key;
   $("#m-claude").value = s.claude_model; $("#m-gemini").value = s.gemini_model; $("#m-openai").value = s.openai_model;
+  $("#d-shorts").checked = !!s.show_shorts; $("#d-currency").value = s.currency || "TRY";
   $("#d-search").checked = !!s.gemini_search; $("#d-fallback").checked = s.auto_fallback !== false; $("#t-search").checked = !!s.gemini_search;
   fillProviderSelects();
   $("#d-topics").value = s.topics_provider; $("#d-report").value = s.report_provider; $("#d-script").value = s.script_provider;
@@ -460,7 +482,8 @@ $("#k-save").addEventListener("click", async () => {
     gemini_key: $("#k-gemini").value.trim(), anthropic_key: $("#k-claude").value.trim(), openai_key: $("#k-openai").value.trim(),
     claude_model: $("#m-claude").value.trim(), gemini_model: $("#m-gemini").value.trim(), openai_model: $("#m-openai").value.trim(),
     topics_provider: $("#d-topics").value, report_provider: $("#d-report").value, script_provider: $("#d-script").value,
-    gemini_search: $("#d-search").checked, auto_fallback: $("#d-fallback").checked } });
+    gemini_search: $("#d-search").checked, auto_fallback: $("#d-fallback").checked,
+    show_shorts: $("#d-shorts").checked, currency: $("#d-currency").value } });
   await loadStatus(); loadSettings(); toast("Kaydedildi", true);
 });
 $("#m-list").addEventListener("click", async () => {

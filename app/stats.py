@@ -5,6 +5,7 @@ import statistics
 from datetime import date, datetime, timedelta, timezone
 
 from . import db
+from .config import load_settings
 
 TYPE_LABEL = {"short": "Shorts", "long": "Uzun video", "live": "Canlı yayın", "other": "Diğer", "all": "Tümü"}
 
@@ -24,15 +25,24 @@ def _sum_period(start: str, end: str) -> dict:
                   SUM(monetized_playbacks) mp
            FROM daily_revenue WHERE date BETWEEN ? AND ? GROUP BY content_type""", (start, end)):
         out.setdefault(r["t"], {}).update(r)
+    # RPM, YouTube Studio'daki gibi: gelir / izlenme × 1000. Gelir son günler için gecikmeli geldiğinden
+    # sadece geliri yazılmış günlerin izlenmesi sayılır; yoksa RPM olduğundan düşük çıkar.
     for t, r in out.items():
         v = r.get("v") or 0
-        r["rpm"] = (r["rev"] / v * 1000) if r.get("rev") is not None and v else None
         inter = (r.get("l") or 0) + (r.get("c") or 0) + (r.get("s") or 0)
         r["engagement_rate"] = inter / v * 100 if v else None
-    if "all" in out:  # gelir türlere ayrılmadıysa toplam izlenmeyle RPM
-        total_v = sum((r.get("v") or 0) for k, r in out.items() if k != "all")
-        if total_v and out["all"].get("rev") is not None:
-            out["all"]["rpm"] = out["all"]["rev"] / total_v * 1000
+        r["rpm"] = None
+        if r.get("rev") is None:
+            continue
+        type_filter = "" if t == "all" else "AND d.content_type = :t"
+        rv = db.one(f"""SELECT SUM(d.views) v, MAX(d.date) last FROM daily d
+                        WHERE d.date BETWEEN :s AND :e {type_filter}
+                          AND d.date IN (SELECT date FROM daily_revenue
+                                         WHERE revenue > 0 AND content_type = :t AND date BETWEEN :s AND :e)""",
+                    {"s": start, "e": end, "t": t})
+        if rv and rv["v"]:
+            r["rpm"] = r["rev"] / rv["v"] * 1000
+            r["rev_last"] = rv["last"]
     return out
 
 
@@ -49,6 +59,8 @@ def dashboard(days: int = 28) -> dict:
     prev_start = prev_end - timedelta(days=days - 1)
     cur = _sum_period(start.isoformat(), end.isoformat())
     prev = _sum_period(prev_start.isoformat(), prev_end.isoformat())
+    st = load_settings()
+    show_shorts = bool(st.get("show_shorts"))
 
     daily = db.rows("SELECT * FROM daily WHERE date BETWEEN ? AND ? ORDER BY date",
                     (start.isoformat(), end.isoformat()))
@@ -59,8 +71,11 @@ def dashboard(days: int = 28) -> dict:
         "current": cur, "previous": prev, "daily": daily, "revenue": revenue,
         "hourly": hourly(),
         "channel": db.one("SELECT * FROM channel"),
-        "top": videos(limit=10, sort="recent_perf"),
+        "top": videos(limit=10, sort="recent_perf", ctype=None if show_shorts else "long"),
         "has_revenue": bool(db.one("SELECT 1 x FROM daily_revenue LIMIT 1")),
+        "currency": (st.get("currency") or "USD").upper(),
+        "revenue_currency": db.get_meta("revenue_currency", "USD"),
+        "show_shorts": show_shorts,
     }
 
 
@@ -101,6 +116,8 @@ def videos(limit: int = 500, sort: str = "published", ctype: str | None = None) 
         v["outlier"] = round((v["public_views"] or 0) / m, 2) if m else None
         pv = v["public_views"] or 0
         v["like_rate"] = round((v["likes"] or 0) / pv * 100, 2) if pv else None
+        av = v.get("a_views") or 0
+        v["rpm"] = round(v["revenue"] / av * 1000, 2) if v.get("revenue") is not None and av else None
         v["type_label"] = TYPE_LABEL.get(v["content_type"], v["content_type"])
     if ctype:
         vs = [v for v in vs if v["content_type"] == ctype]
@@ -133,9 +150,17 @@ def channel_summary(max_titles: int = 400) -> str:
     if ch.get("description"):
         out.append(f"Kanal açıklaması: {ch['description'][:600]}")
 
+    show_shorts = bool(load_settings().get("show_shorts"))
+    cur = (load_settings().get("currency") or "USD").upper()
+    sym = {"TRY": "₺", "USD": "$", "EUR": "€"}.get(cur, cur + " ")
+    types = ("short", "long", "live") if show_shorts else ("long",)
+    if not show_shorts:
+        out.append("ODAK: Kanal sahibi sadece UZUN VİDEOLARLA ilgileniyor. Shorts verisi bilerek verilmedi; "
+                   "analiz, rapor ve önerileri sadece uzun videolar için yap.")
+
     d = dashboard(28)
     out.append(f"\nSON 28 GÜN ({d['range']['start']} – {d['range']['end']}) ve önceki 28 günle kıyas:")
-    for t in ("short", "long", "live"):
+    for t in types:
         c, p = d["current"].get(t), d["previous"].get(t)
         if not c:
             continue
@@ -148,13 +173,16 @@ def channel_summary(max_titles: int = 400) -> str:
             f"izlenme süresi {_fmt((c.get('mw') or 0) / 60)} saat{ch_('mw')}, ort. izleme süresi {_fmt(c.get('avd'))} sn, "
             f"ort. izlenme oranı %{_fmt(c.get('avp'), 1)}, abone +{_fmt(c.get('sg'))}/-{_fmt(c.get('sl'))}, "
             f"etkileşim oranı %{_fmt(c.get('engagement_rate'), 2)}"
-            + (f", gelir ${_fmt(c.get('rev'), 2)}, RPM ${_fmt(c.get('rpm'), 2)}" if c.get("rev") is not None else ""))
+            + (f", gelir {sym}{_fmt(c.get('rev'), 2)}, RPM {sym}{_fmt(c.get('rpm'), 2)}, CPM {sym}{_fmt(c.get('cpm'), 2)}"
+               if c.get("rev") is not None else ""))
     if "all" in d["current"] and d["current"]["all"].get("rev") is not None:
         a = d["current"]["all"]
-        out.append(f"- Toplam gelir ${_fmt(a.get('rev'), 2)}, RPM ${_fmt(a.get('rpm'), 2)}, CPM ${_fmt(a.get('cpm'), 2)}")
+        out.append(f"- Toplam gelir {sym}{_fmt(a.get('rev'), 2)}, RPM {sym}{_fmt(a.get('rpm'), 2)}, CPM {sym}{_fmt(a.get('cpm'), 2)}")
 
     vs = videos(limit=10000)
-    for t in ("short", "long"):
+    if not show_shorts:
+        vs = [v for v in vs if v["content_type"] != "short"]
+    for t in [x for x in ("short", "long") if x in types]:
         pool = [v for v in vs if v["content_type"] == t and v["age_days"] >= 7]
         if not pool:
             continue
@@ -192,5 +220,7 @@ def _vline(v: dict) -> str:
         extra.append(f"beğeni %{v['like_rate']}")
     if v.get("subs_gained"):
         extra.append(f"+{v['subs_gained']} abone")
+    if v.get("rpm") is not None:
+        extra.append(f"RPM {v['rpm']}")
     return (f"- {v['title']} | {v['published_at'][:10]} | {_fmt(v['public_views'])} izlenme | "
             f"{v['outlier']}x | " + ", ".join(extra))

@@ -107,6 +107,8 @@ def _parse_json_list(text: str) -> list[dict] | None:
 def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "karışık",
                    extra: str = "", search: bool | None = None) -> dict:
     provider = _provider(provider, "topics_provider")
+    if _long_only() and fmt in ("", "karışık"):
+        fmt = "sadece uzun video"
     system = f"""Sen bu YouTube kanalının konu editörüsün. Görevin, kanalın kendi verilerine ve sahibinin zevkine
 dayanarak YAPILABİLİR, güçlü ve özgün konu önermek. Genel geçer, aşınmış, herkesin yaptığı konuları önerme.
 Her öneri için neden tutacağını kanalın gerçek verisinden (benzer videosu, kat skoru, izlenme oranı) ya da
@@ -174,6 +176,8 @@ def vote_topic(topic_id: int, vote: int, note: str = "") -> None:
 def check_topic(topic: str, provider: str | None = None) -> dict:
     """Bir konu fikrini kanalın geçmişine ve kurallara göre değerlendirir."""
     provider = _provider(provider, "topics_provider")
+    if _long_only() and fmt in ("", "karışık"):
+        fmt = "sadece uzun video"
     system = f"""Sen bu YouTube kanalının konu editörüsün. Bir konu fikrini dürüstçe değerlendir:
 Yap / Açıyı değiştir / Ele kararı ver, gerekçesini somut söyle. Zayıfsa daha güçlü bir açı öner.
 Kanal bu konuyu ya da çok benzerini daha önce yaptı mı, başlık listesine bakarak söyle.
@@ -204,6 +208,29 @@ def _section(md: str, heading: str) -> str:
 
 # ---------------------------------------------------------------- rapor
 
+def _long_only() -> bool:
+    return not load_settings().get("show_shorts")
+
+
+def _report_sections() -> str:
+    if _long_only():
+        return """Bu verilerle UZUN VİDEOLAR hakkında bir kanal raporu yaz (Markdown). Shorts'tan hiç bahsetme. Bölümler:
+1. **Özet**: 3 cümle, uzun videolar nereye gidiyor.
+2. **İzlenme ve izleyiciyi tutma**: izlenme, etkileşimli izlenme, izlenme süresi, izlenme oranı; ne iyi, ne kötü.
+3. **Gelir**: RPM ve CPM yorumu, hangi videolar daha çok kazandırıyor ve neden olabilir.
+4. **En çok ve en az tutanlar arasındaki fark**: konu, başlık, süre, yayın saati açısından.
+5. **Geliştirebileceğin 5-7 şey**: her biri için ne yapmalı, neden (hangi veri), nasıl ölçülür.
+6. **Önümüzdeki 2 hafta için deney planı**: 2-3 somut test."""
+    return """Bu verilerle bir kanal raporu yaz (Markdown). Bölümler:
+1. **Özet**: 3 cümle, kanal nereye gidiyor.
+2. **Shorts**: ne iyi gidiyor, ne kötü; etkileşimli izlenme, izlenme oranı ve abone kazanımı üzerinden.
+3. **Uzun videolar**: aynı şekilde; izlenme süresi ve izlenme oranı üzerinden.
+4. **Gelir**: veri varsa RPM/CPM yorumu ve Shorts/uzun karşılaştırması.
+5. **En çok ve en az tutanlar arasındaki fark**: konu, başlık, süre, yayın saati açısından.
+6. **Geliştirebileceğin 5-7 şey**: her biri için ne yapmalı, neden (hangi veri), nasıl ölçülür.
+7. **Önümüzdeki 2 hafta için deney planı**: 2-3 somut test."""
+
+
 def make_report(provider: str | None = None) -> dict:
     provider = _provider(provider, "report_provider")
     system = f"""Sen deneyimli bir YouTube büyüme danışmanısın. Net ve somut yaz.
@@ -221,14 +248,7 @@ ve hangi rakama dayandığını söyle. Veri yetersizse bunu belirt, uydurma.
 KANAL VERİLERİ:
 {stats.channel_summary(max_titles=150)}
 
-Bu verilerle bir kanal raporu yaz (Markdown). Bölümler:
-1. **Özet** — 3 cümle: kanal nereye gidiyor.
-2. **Shorts** — ne iyi gidiyor, ne kötü; etkileşimli izlenme, izlenme oranı ve abone kazanımı üzerinden.
-3. **Uzun videolar** — aynı şekilde; izlenme süresi ve izlenme oranı üzerinden.
-4. **Gelir** — veri varsa RPM/CPM yorumu ve Shorts/uzun karşılaştırması.
-5. **En çok ve en az tutanlar arasındaki fark** — konu, başlık, süre, yayın saati açısından.
-6. **Geliştirebileceğin 5-7 şey** — her biri: ne yapmalı, neden (hangi veri), nasıl ölçülür.
-7. **Önümüzdeki 2 hafta için deney planı** — 2-3 somut test."""
+{_report_sections()}"""
     r = llm.ask(provider, system, user, search=False)
     with db.tx() as c:
         c.execute("INSERT INTO reports(created_at, provider, content) VALUES (?,?,?)",

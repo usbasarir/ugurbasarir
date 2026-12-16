@@ -35,20 +35,21 @@
     </div>
   </div>
   <div id="setup-hint" class="card hint" hidden></div>
-  <div class="kpi-grid" id="kpis"></div>
+  <div id="kpis"></div>
+  <p class="muted small" id="rev-note" hidden></p>
   <div class="grid2">
     <div class="card"><div class="card-h"><h3>Günlük izlenme</h3><div class="seg small" id="daily-metric">
       <button data-m="views" class="active">İzlenme</button><button data-m="engaged_views">Etkileşimli</button><button data-m="minutes_watched">İzlenme süresi</button></div></div>
-      <div class="legend"><span class="lg s1"></span>Shorts <span class="lg s2"></span>Uzun video</div>
+      <div class="legend"></div>
       <div class="chart"><canvas id="c-daily"></canvas></div></div>
     <div class="card"><div class="card-h"><h3>Saatlik izlenme artışı <span class="muted small">son 72 saat, herkese açık sayaçtan</span></h3></div>
-      <div class="legend"><span class="lg s1"></span>Shorts <span class="lg s2"></span>Uzun video</div>
+      <div class="legend"></div>
       <div class="chart"><canvas id="c-hourly"></canvas></div>
       <p class="muted small" id="hourly-empty" hidden>Saatlik grafik, uygulama birkaç saat çalıştıktan sonra dolmaya başlar.</p></div>
   </div>
   <div class="grid2">
-    <div class="card" id="rev-card"><div class="card-h"><h3>Günlük gelir (tahmini, $)</h3></div>
-      <div class="legend"><span class="lg s1"></span>Shorts <span class="lg s2"></span>Uzun video</div>
+    <div class="card" id="rev-card"><div class="card-h"><h3 id="rev-title">Günlük gelir (tahmini)</h3></div>
+      <div class="legend"></div>
       <div class="chart"><canvas id="c-rev"></canvas></div></div>
     <div class="card"><div class="card-h"><h3>Son 60 günde en hızlı giden videolar</h3></div>
       <table class="tbl" id="top-table"></table></div>
@@ -60,7 +61,7 @@
   <div class="row between">
     <h2>Videolar</h2>
     <div class="row gap">
-      <div class="seg" id="vtype"><button data-t="" class="active">Tümü</button><button data-t="short">Shorts</button><button data-t="long">Uzun</button></div>
+      <div class="seg" id="vtype" hidden><button data-t="" class="active">Tümü</button><button data-t="short">Shorts</button><button data-t="long">Uzun</button></div>
       <select id="vsort">
         <option value="published">Yayın tarihi</option><option value="views">İzlenme</option>
         <option value="outlier">Kat skoru (kanal medyanına göre)</option><option value="retention">İzlenme oranı</option>
@@ -88,7 +89,7 @@
       <div class="form">
         <label>Yapay zekâ <select class="prov" id="t-prov"></select></label>
         <label>Kaç tane <input type="number" id="t-count" value="8" min="1" max="20"></label>
-        <label>Format <select id="t-format"><option>karışık</option><option>sadece Shorts</option><option>sadece uzun video</option></select></label>
+        <label>Format <select id="t-format"><option>sadece uzun video</option><option>karışık</option><option>sadece Shorts</option></select></label>
         <label class="full">Ek istek (isteğe bağlı) <input id="t-extra" placeholder="ör. 90'larda geçen dolandırıcılık hikâyeleri"></label>
         <label class="check"><input type="checkbox" id="t-search" checked> Gemini Google Arama'ya da baksın (gündem, başka kanallar)</label>
       </div>
@@ -179,6 +180,8 @@
         <label>Rapor <select class="prov plain" id="d-report"></select></label>
         <label>Senaryo yazımı <select class="prov plain" id="d-script"></select></label>
         <label class="check full"><input type="checkbox" id="d-search"> Gemini konu önerirken Google Arama kullansın</label>
+        <label class="check full"><input type="checkbox" id="d-shorts"> Shorts verilerini de göster (kapalıyken panel, rapor ve öneriler sadece uzun videolara bakar)</label>
+        <label>Gelir para birimi <select id="d-currency"><option value="TRY">Türk lirası (₺)</option><option value="USD">Dolar ($)</option><option value="EUR">Euro (€)</option></select></label>
         <label class="check full"><input type="checkbox" id="d-fallback"> Bir yapay zekânın limiti dolarsa işi otomatik olarak diğerine ver (sıra: Claude → ChatGPT → Gemini)</label>
       </div>
       <details><summary>API anahtarları (sadece API modunda gerekir)</summary>

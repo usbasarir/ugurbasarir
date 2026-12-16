@@ -237,3 +237,12 @@ details[open] > summary::before { transform: rotate(90deg); }
 .conn .help { grid-column: 2 / -1; font-size: 12px; color: var(--text-secondary); line-height: 1.9; }
 .grow { flex: 1; min-width: 0; }
 code { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile { background: var(--surface-1); border: 1px solid var(--border); border-radius: var(--radius); padding: 14px 16px; box-shadow: var(--shadow); }
+.tile .h { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.tile .v { font-size: 28px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 2px 0; }
+.tile .d { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.tile .d .muted { font-weight: 400; }
+.tiles-h { font-size: 13px; font-weight: 600; margin: 4px 0 8px; }
+#rev-note { margin: -6px 0 16px; }
+#video-table td:first-child { min-width: 260px; }

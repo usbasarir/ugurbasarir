@@ -51,6 +51,10 @@ DEFAULTS: dict = {
     "reference_dir": "~/Desktop/Youtube/Script Referans",
     "video_provider": "gemini",
     "fallback_order": ["claude", "openai", "gemini"],
+    # Gelirler hangi para biriminde çekilsin (YouTube Studio'daki gibi)
+    "currency": "TRY",
+    # Kapalıyken panel, rapor ve öneriler sadece uzun videolara bakar
+    "show_shorts": False,
 }
 
 # Ortam değişkenleri (.env ya da terminal) dosyadaki boş değerlerin yerine geçer.
