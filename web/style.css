@@ -119,12 +119,13 @@ details { margin: 10px 0; } summary { cursor: pointer; color: var(--text-seconda
 .versions button { font-size: 12px; padding: 4px 8px; }
 .versions button.active { border-color: var(--accent); color: #fff; }
 .versions .kind-review { border-style: dashed; }
-.toolbar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 12px 0; }
+.toolbar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 12px 0; }
 .toolbar > div { background: var(--surface-2); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; }
 .toolbar h4 { margin: 0; font-size: 13px; }
 .toolbar label { font-size: 12px; color: var(--text-secondary); display: flex; gap: 6px; align-items: center; }
 .toolbar label input { width: auto; }
-@media (max-width: 1100px) { .toolbar { grid-template-columns: 1fr; } }
+@media (max-width: 1300px) { .toolbar { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 800px) { .toolbar { grid-template-columns: 1fr; } }
 .script-body { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; max-height: 70vh; overflow: auto; }
 .script-body textarea { min-height: 60vh; border: 0; padding: 0; background: none; }
 

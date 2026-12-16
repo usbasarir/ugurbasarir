@@ -242,6 +242,16 @@ def edit(sid: int, body: dict = Body(...)):
     return ai.edit_script(sid, body["version_id"], body["instruction"], body.get("provider"))
 
 
+@app.post("/api/scripts/{sid}/video-plan")
+def video_plan(sid: int, body: dict = Body(...)):
+    return ai.video_plan(sid, body["version_id"], body.get("provider"), body.get("notes", ""))
+
+
+@app.post("/api/scripts/{sid}/export")
+def export(sid: int):
+    return ai.export_project(sid)
+
+
 @app.post("/api/scripts/{sid}/manual")
 def manual(sid: int, body: dict = Body(...)):
     return ai.save_manual(sid, body["version_id"], body["content"])

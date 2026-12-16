@@ -277,14 +277,14 @@ async function loadScripts() {
     STATE.version = null; renderScript(await api(`/api/scripts/${li.dataset.id}`));
   }));
 }
-const KIND = { draft: "Taslak", review: "İnceleme", merge: "Birleştirme", edit: "Düzeltme", manual: "Elle" };
+const KIND = { draft: "Taslak", review: "İnceleme", merge: "Birleştirme", edit: "Düzeltme", manual: "Elle", video: "Video planı" };
 function renderScript(s, versionId) {
   STATE.script = s;
   const vs = s.versions;
-  const main = vs.filter((v) => v.kind !== "review");
+  const main = vs.filter((v) => v.kind !== "review" && v.kind !== "video");
   const cur = vs.find((v) => v.id === (versionId || STATE.version)) || main[main.length - 1] || vs[vs.length - 1];
   STATE.version = cur.id;
-  const baseId = cur.kind === "review" ? cur.parent_id : cur.id;
+  const baseId = cur.kind === "review" || cur.kind === "video" ? cur.parent_id : cur.id;
   const reviews = vs.filter((v) => v.kind === "review" && v.parent_id === baseId);
   $$("#script-list li").forEach((li) => li.classList.toggle("active", li.dataset.id == s.id));
   $("#script-view").innerHTML = `
@@ -310,6 +310,12 @@ function renderScript(s, versionId) {
         <textarea id="ed-ins" rows="3" placeholder="ör. Hook'u daha iddialı yap, ikinci paragrafı kısalt"></textarea>
         <select class="prov" id="ed-prov"></select>
         <button id="ed-btn">Uygula</button></div>
+      <div><h4>4. Video (RedPuppet)</h4>
+        <span class="muted small">Sahne planını ve Gemini prompt'larını burada (Gemini ile ücretsiz) çıkar, render'ı Codex ya da Claude Code yapsın.</span>
+        <select class="prov" id="vp-prov"></select>
+        <input id="vp-notes" placeholder="Not (ör. sadece hook, harita sahnesi olsun)">
+        <button id="vp-btn">Sahne planı + görsel prompt'ları</button>
+        <button id="vp-export">Video projesine aktar</button></div>
     </div>
     <div class="row between"><span class="muted small">${cur.kind === "review" ? "Bu bir inceleme; birleştirmek için 2. adımı kullan." : ""}</span>
       <div class="row gap"><button class="small" id="copy-btn">Kopyala</button><button class="small" id="man-btn">Elle düzenle</button></div></div>
@@ -317,6 +323,17 @@ function renderScript(s, versionId) {
   fillProviderSelects();
   $("#mg-prov").value = STATE.settings?.script_provider || "claude";
   $("#ed-prov").value = STATE.settings?.script_provider || "claude";
+  $("#vp-prov").value = STATE.settings?.video_provider || "gemini";
+  $("#vp-btn").onclick = async () => {
+    const p = $("#vp-prov").value;
+    const r = await busy(`${PROV[p]} sahne planını ve görsel prompt'larını hazırlıyor…`, () => api(`/api/scripts/${s.id}/video-plan`,
+      { method: "POST", body: { version_id: baseId, provider: p, notes: $("#vp-notes").value } }));
+    STATE.version = r.script.versions[r.script.versions.length - 1].id; renderScript(r.script); loadScripts();
+  };
+  $("#vp-export").onclick = async () => {
+    const r = await api(`/api/scripts/${s.id}/export`, { method: "POST" });
+    toast(`Proje klasörü hazır: ${r.path} (${r.files.join(", ")})` + (r.has_plan ? "" : " — önce sahne planı çıkarırsan o da eklenir."), true);
+  };
   $$(".versions button").forEach((b) => b.addEventListener("click", () => renderScript(s, +b.dataset.v)));
   $("#s-del").onclick = async () => { if (!confirm("Senaryo ve tüm sürümleri silinsin mi?")) return;
     await api(`/api/scripts/${s.id}`, { method: "DELETE" }); STATE.script = null; $("#script-view").innerHTML = ""; loadScripts(); };

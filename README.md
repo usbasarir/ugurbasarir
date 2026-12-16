@@ -92,6 +92,18 @@ YouTube izni (ve girersen API anahtarları) yalnızca bu bilgisayarda, `data/` k
    - **Talimatla düzelt:** "hook daha iddialı olsun" gibi tek bir istek.
    - **Elle düzenle:** metni kendin düzeltip yeni sürüm olarak kaydedersin.
 
+## Video (RedPuppet)
+
+ChatGPT'deki (Codex) RedPuppet becerisi `skills/redpuppet/` klasöründe. Codex'te nasıl çalışıyorsa Claude Code'da da aynı kurallarla çalışacak şekilde uyarlandı. Biri limite takılırsa aynı proje klasöründen öteki devam eder.
+
+1. **Beceriyi Claude Code'a kur (bir kez):** `./skills/kur.sh ~/Downloads/redpuppet.zip`. Zip verilirse referans videolar da kopyalanır. Codex'teki kopyayı da güncellemek istersen sona `--codex` ekle; eskisi yedeklenir.
+2. **Senaryo atölyesinde planı çıkar:** **4. Video** kutusundan "Sahne planı + görsel prompt'ları"na bas. Planlama Gemini ile ücretsiz yapılır, Codex ya da Claude kredisi harcanmaz.
+3. **Proje klasörünü oluştur:** **Video projesine aktar** düğmesi `~/Desktop/Youtube/Projeler/<video-adı>/` klasörünü açar. İçinde senaryo, sahne planı, görsel prompt'ları ve `gorseller/`, `ses/`, `render/` klasörleri olur.
+4. **Görselleri hazırla:** Prompt'ları Gemini'de kendin üretip `gorseller/` klasörüne koyarsan ajan bu işe hiç kredi harcamaz. İstersen bunu da ajana bırakabilirsin.
+5. **Render'ı başlat:** Klasörde `claude` (ya da Codex) aç ve şunu yaz: "redpuppet becerisiyle bu projenin 360p ön izlemesini hazırla". Onay ve 1080p adımları becerideki gibi devam eder.
+
+Referans videolar (`*.mp4`) repo herkese açık olduğu için git'e eklenmez. `kur.sh` onları zip'ten kurar.
+
 ## Teknik
 
 - Python (FastAPI + SQLite), arayüz düz HTML/JS (Chart.js, marked).

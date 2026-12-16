@@ -15,6 +15,7 @@ DATA_DIR = Path(os.environ.get("KANAL_DATA_DIR", ROOT / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 
 PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+SKILLS_DIR = ROOT / "skills"
 WEB_DIR = ROOT / "web"
 
 SETTINGS_FILE = DATA_DIR / "settings.json"
@@ -45,6 +46,8 @@ DEFAULTS: dict = {
     "gemini_search": True,
     # Bir yapay zekânın limiti dolarsa işi sıradaki yapsın
     "auto_fallback": True,
+    "projects_dir": "~/Desktop/Youtube/Projeler",
+    "video_provider": "gemini",
     "fallback_order": ["claude", "openai", "gemini"],
 }
 

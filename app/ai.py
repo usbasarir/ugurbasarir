@@ -6,7 +6,12 @@ import re
 import uuid
 
 from . import db, llm, stats
-from .config import load_settings, prompt as load_prompt
+import platform
+import subprocess
+import unicodedata
+from pathlib import Path
+
+from .config import SKILLS_DIR, load_settings, prompt as load_prompt
 
 PROFILE_FIELDS = {
     "kim": "Kanal kim, ne anlatıyor?",
@@ -379,3 +384,101 @@ def delete_script(sid: int) -> None:
     with db.tx() as c:
         c.execute("DELETE FROM script_versions WHERE script_id=?", (sid,))
         c.execute("DELETE FROM scripts WHERE id=?", (sid,))
+
+
+# ---------------------------------------------------------------- video (RedPuppet)
+
+def _redpuppet() -> str:
+    base = SKILLS_DIR / "redpuppet"
+    parts = [(base / "SKILL.md").read_text(encoding="utf-8")]
+    for f in sorted((base / "references").glob("*.md")):
+        parts.append(f"=== {f.name} ===\n{f.read_text(encoding='utf-8')}")
+    return "\n\n".join(parts)
+
+
+PLAN_SPLIT = "## Görsel prompt'ları"
+
+
+def video_plan(sid: int, version_id: int, provider: str | None = None, notes: str = "") -> dict:
+    """Senaryodan RedPuppet sahne planı ve Gemini görsel prompt'ları çıkarır (ajan kredisini korur)."""
+    provider = _provider(provider, "video_provider")
+    s = get_script(sid)
+    base = _version(version_id)
+    system = f"""Sen RedPuppet tarzı 2.5D belgesel animasyonlarının sahne planlamacısısın. Aşağıdaki beceri Uğur'un
+onayladığı üretim kurallarıdır; plan ve görseller bu kurallara harfiyen uysun. Bu aşamada video üretmiyorsun:
+sadece sahne planını ve gerekli görsellerin Gemini prompt'larını yazıyorsun. Render, ses ve zamanlama işini daha
+sonra Codex ya da Claude Code bu planla yapacak. Ses kaydı henüz yok; zamanları cümle sırasına göre ver.
+{CHAT_TONE}
+{TOOL_NOTE}
+
+=== REDPUPPET BECERİSİ ===
+{_redpuppet()}"""
+    user = f"""SENARYO:
+{base['content']}
+
+{('EK NOT: ' + notes) if notes else ''}
+
+Yanıtı tam olarak şu iki bölümle ver:
+
+## Sahne planı
+Markdown tablo: | # | Anlatım (cümle) | Görüntü ve eylem | Katmanlar | Kamera ve geçiş | SFX | Görseller |
+- Her cümleyi bir eylem ya da bilgiyle eşleştir; neden-sonuç ilişkisini göster.
+- "Görseller" sütununda aşağıdaki görsel kimliklerini (G01, G02...) kullan.
+- Gerçek fotoğraf gereken yerleri FOTO-01, FOTO-02 diye işaretle (bunlar arşivden gelecek, üretilmeyecek).
+Tablodan sonra kısa liste: **Kullanıcıdan gelecek gerçek fotoğraflar** (FOTO kimliği, kim/ne, hangi dönem).
+
+{PLAN_SPLIT}
+Her üretilecek görsel için:
+### G01 — kısa ad (dosya: G01-kisa-ad.png)
+- Kullanıldığı sahne: #
+- Katman notu: boş dekor mu, düz yeşil fonda karakter mi, ön plan nesnesi mi
+- Prompt (İngilizce, doğrudan Gemini'ye yapıştırılacak, 16:9, siyah-beyaz gümüş tonlu fotoğraf gerçekliği,
+  seçici kırmızı vurgu kuralına uygun; gerçek kişiyi tanınır biçimde üretme, yüz referansı gerekiyorsa
+  "referans fotoğrafı ekle" notu düş)
+Gruplanabilecek planları beceride anlatıldığı gibi 2×2 olarak birleştir ve bunu belirt."""
+    r = llm.ask(provider, system, user, search=False)
+    _add_version(sid, r["model"], "video", "Video planı (RedPuppet)" + (f": {notes}" if notes else ""), r["text"],
+                 version_id)
+    return {"script": get_script(sid), "errors": {}}
+
+
+def _slug(text: str) -> str:
+    t = unicodedata.normalize("NFKD", text.replace("ı", "i").replace("İ", "I"))
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"[^A-Za-z0-9]+", "-", t).strip("-").lower()
+    return t[:60] or "video"
+
+
+def export_project(sid: int) -> dict:
+    """Son senaryo sürümünü ve son video planını proje klasörüne yazar."""
+    s = get_script(sid)
+    vs = s["versions"]
+    script = next((v for v in reversed(vs) if v["kind"] not in ("review", "video")), None)
+    plan = next((v for v in reversed(vs) if v["kind"] == "video"), None)
+    if not script:
+        raise KeyError(sid)
+    root = Path(load_settings()["projects_dir"]).expanduser() / _slug(s["title"])
+    for d in ("gorseller", "ses", "render"):
+        (root / d).mkdir(parents=True, exist_ok=True)
+    (root / "senaryo.md").write_text(f"# {s['title']}\n\n{script['content']}\n", encoding="utf-8")
+    files = ["senaryo.md"]
+    if plan:
+        text = plan["content"]
+        i = text.find(PLAN_SPLIT)
+        scenes, prompts = (text[:i], text[i:]) if i >= 0 else (text, "")
+        (root / "sahne-plani.md").write_text(scenes.strip() + "\n", encoding="utf-8")
+        files.append("sahne-plani.md")
+        if prompts:
+            (root / "gorsel-promptlari.md").write_text(prompts.strip() + "\n", encoding="utf-8")
+            files.append("gorsel-promptlari.md")
+    (root / "BENİ-OKU.md").write_text(
+        "# Bu video projesi\n\n"
+        "1. `gorsel-promptlari.md` içindeki prompt'ları Gemini'de üretip `gorseller/` klasörüne dosya adlarıyla koy "
+        "(ya da bunu ajana bırak).\n"
+        "2. Gerçek fotoğrafları (FOTO-01...) ve ses kaydını `ses/` klasörüne koy.\n"
+        "3. Bu klasörde Terminal açıp `claude` (ya da Codex) çalıştır ve şunu yaz: "
+        "\"redpuppet becerisiyle bu projenin 360p ön izlemesini hazırla\".\n",
+        encoding="utf-8")
+    if platform.system() == "Darwin":
+        subprocess.run(["open", str(root)], check=False)
+    return {"path": str(root), "files": files, "has_plan": bool(plan)}
