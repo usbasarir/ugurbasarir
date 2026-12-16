@@ -121,6 +121,9 @@ DATA_RULES = """UYGULAMANIN VERDİĞİ VERİLERİ NASIL KULLANACAKSIN
 - FIRSAT VİDEOLARI: Türkçe YouTube'da kanalının normalinin çok üstünde tutmuş ama doymamış videolar.
 - YABANCIDA TUTMUŞ VİDEOLAR: İngilizce YouTube'da çok izlenmiş hikâyeler. Asıl fırsat burada: yabancıda tutmuş,
   Türkçede yapılmamış hikâye. Önerilerinin çoğu bu listeden ya da bu türden gelsin.
+- KANAL VERİLERİ yalnızca başlık, kapak ve izleyici davranışı için bilgidir; konu şablonu değildir. Kanalın eski
+  açıklayıcı videoları (ör. "Türkiye neden ... ülkesine dönüştü") tutmuş olsa bile o türde konu önerme.
+  Her öneride tek bir ana karakter (gerçek bir insan) olmak zorunda; "karakter" alanı boş olan konu yazma.
 - Kanalın kendi videolarını ve talimattaki yapılan/elenen listesini tekrar önerme. Kaldırılan ve beğenilmeyen
   önerilere benzeyen hiçbir şey önerme.
 - Her konu için "arama" alanına konuyu YouTube'da bulduracak 2-5 kelimelik arama yaz (karakterin adı + olayın
@@ -262,7 +265,8 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
     for it in items:
         if not isinstance(it, dict):
             continue
-        if str(it.get("karar", "")).strip().lower().startswith("ele") or "kısa" in str(it.get("sure", "")).lower():
+        if (str(it.get("karar", "")).strip().lower().startswith("ele") or "kısa" in str(it.get("sure", "")).lower()
+                or not str(it.get("karakter", "")).strip()):
             continue
         try:
             depth = float(it.get("malzeme_dk") or 0)
