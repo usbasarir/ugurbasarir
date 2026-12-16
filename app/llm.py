@@ -1,6 +1,7 @@
 """Claude, Gemini ve ChatGPT için tek tip çağrı."""
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
@@ -38,6 +39,16 @@ def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
         fallback: bool = True, never: tuple = ()) -> dict:
     """Metin üretir. Seçilen yapay zekânın limiti dolarsa (ayar açıksa) işi sıradakine devreder.
     Dönen: {"text", "provider", "model", "fallback_from"?}"""
+    r = _ask(provider, system, prompt, search, fallback, never)
+    try:  # son kullanılan modeli hatırla (arayüzde seçimin yanında görünür)
+        from . import db
+        db.set_meta("last_model:" + r["provider"], r["model"].split(" (yedek")[0])
+    except Exception:  # noqa: BLE001
+        pass
+    return r
+
+
+def _ask(provider: str, system: str, prompt: str, search, fallback: bool, never: tuple) -> dict:
     s = load_settings()
     try:
         return _ask_one(provider, system, prompt, search)
@@ -302,10 +313,10 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict
     if provider == "claude":
         sys_file = work / f"system-{rid}.txt"
         sys_file.write_text(system, encoding="utf-8")
-        cmd = [exe, "-p", "--output-format", "text", "--tools", "", "--strict-mcp-config",
+        cmd = [exe, "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
                "--no-session-persistence", "--system-prompt-file", str(sys_file), "--effort", "high"]
-        if model:
-            cmd += ["--model", model]
+        # Model seçilmediyse "opus" takma adı: her zaman en son Opus (yeni çıkınca kendiliğinden ona geçer)
+        cmd += ["--model", model or "opus"]
         stdin = prompt
     elif provider == "openai":
         out_file = work / f"codex-{rid}.txt"
@@ -326,11 +337,33 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict
     try:
         r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8",
                            cwd=work, timeout=15 * 60, env=env)
+        if provider == "claude" and not model and r.returncode != 0 and "model" in (r.stderr + r.stdout).lower():
+            # Aboneliğin Opus'u kapsamıyorsa Claude Code'un kendi varsayılan modeliyle tekrar dene
+            i = cmd.index("--model")
+            del cmd[i:i + 2]
+            r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8",
+                               cwd=work, timeout=15 * 60, env=env)
     except subprocess.TimeoutExpired:
         raise LLMError(f"{info['name']} 15 dakikada yanıt vermedi.")
     finally:
         for f in work.glob(f"system-{rid}.txt"):
             f.unlink(missing_ok=True)
+    used = ""
+    if provider == "claude" and r.stdout.strip().startswith("{"):
+        try:
+            j = json.loads(r.stdout)
+            usage = j.get("modelUsage") or {}
+            if usage:  # asıl işi yapan model: en çok çıktı üreten
+                used = max(usage, key=lambda k: (usage[k] or {}).get("outputTokens", 0))
+            if j.get("is_error"):
+                r = subprocess.CompletedProcess(r.args, 1, "", str(j.get("result") or r.stdout))
+            else:
+                r = subprocess.CompletedProcess(r.args, r.returncode, str(j.get("result") or ""), r.stderr)
+        except (ValueError, AttributeError):
+            pass
+    elif provider == "openai":
+        m = re.search(r"^model:\s*(\S+)", r.stderr or "", re.M)
+        used = m.group(1) if m else ""
     text = ""
     if out_file and out_file.exists():
         text = out_file.read_text(encoding="utf-8").strip()
@@ -346,7 +379,7 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict
             raise LimitError(f"{info['name']} abonelik kullanım sınırına takıldı, biraz sonra tekrar dene. "
                            f"Ayrıntı: {err[-200:]}")
         raise LLMError(f"{info['name']} hata verdi: {err or 'boş yanıt'}")
-    return {"text": text, "provider": provider, "model": f"{info['name']}" + (f" · {model}" if model else "")}
+    return {"text": text, "provider": provider, "model": f"{info['name']} · {used or model or 'varsayılan model'}"}
 
 
 def test(provider: str) -> dict:

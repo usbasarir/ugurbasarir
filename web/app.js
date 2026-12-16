@@ -75,8 +75,9 @@ function fillProviderSelects() {
     "d-report": "report_provider", "d-script": "script_provider" };
   $$("select.prov").forEach((sel) => {
     const cur = sel.value || (set && set[defaults[sel.id]]) || "gemini";
+    const lm = STATE.status?.last_models || {};
     sel.innerHTML = Object.entries(PROV).map(([k, v]) =>
-      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}${sel.classList.contains("plain") || conf[k] ? "" : (set?.[k + "_mode"] === "api" ? " (anahtar yok)" : " (kurulu değil)")}</option>`).join("");
+      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}${lm[k] ? " · " + esc(shortModel(lm[k]).split(" · ").pop()) : ""}${sel.classList.contains("plain") || conf[k] ? "" : (set?.[k + "_mode"] === "api" ? " (anahtar yok)" : " (kurulu değil)")}</option>`).join("");
   });
 }
 
@@ -457,7 +458,17 @@ function renderScript(s, versionId) {
     STATE.version = null; renderScript(r.script); loadScripts();
   };
 }
-const shortModel = (m) => (m || "").replace(/^models\//, "");
+// Model kimliğini okunur yapar: "Claude Code · claude-opus-5-5" → "Claude Code · Opus 5.5"
+const prettyModel = (id) => {
+  let m = (id || "").replace(/^models\//, "").replace(/\[.*?\]$/, "").replace(/-\d{8}$/, "");
+  let x = m.match(/^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d+))?/);
+  if (x) return x[1][0].toUpperCase() + x[1].slice(1) + " " + x[2] + (x[3] ? "." + x[3] : "");
+  x = m.match(/^gpt-(.+)$/); if (x) return "GPT-" + x[1];
+  x = m.match(/^gemini-(.+)$/);
+  if (x) return "Gemini " + x[1].split("-").map((w) => /^\d/.test(w) ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
+  return m;
+};
+const shortModel = (m) => (m || "").split(" · ").map(prettyModel).join(" · ");
 
 /* ---------------------------------------------------------------- profil */
 async function loadProfile() {

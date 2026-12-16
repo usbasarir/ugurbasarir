@@ -40,7 +40,8 @@ def status():
     return {"demo": DEMO, "youtube": youtube.auth_status(), "channel": db.one("SELECT * FROM channel"),
             "providers": llm.configured(), "last_sync": last,
             "video_count": db.one("SELECT COUNT(*) n FROM videos")["n"],
-            "revenue_currency": db.get_meta("revenue_currency", "USD")}
+            "revenue_currency": db.get_meta("revenue_currency", "USD"),
+            "last_models": {p: db.get_meta("last_model:" + p, "") for p in llm.PROVIDERS}}
 
 
 @app.get("/api/settings")
