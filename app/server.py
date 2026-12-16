@@ -147,6 +147,14 @@ def post_profile(body: dict = Body(...)):
     return get_profile()
 
 
+@app.post("/api/shutdown")
+def shutdown():
+    import os
+    import threading
+    threading.Timer(0.5, lambda: os._exit(0)).start()
+    return {"ok": True}
+
+
 @app.get("/api/references")
 def refs():
     return references.status()

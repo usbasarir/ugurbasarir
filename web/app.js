@@ -113,12 +113,13 @@ function drawKpis(d) {
 }
 
 function baseOpts(yFmt = compact) {
-  const grid = "#2a2a2a", txt = css("--text-secondary");
+  const grid = css("--grid"), txt = css("--text-secondary"), fg = css("--text-primary");
   return {
     responsive: true, maintainAspectRatio: false, animation: false,
     interaction: { mode: "index", intersect: false },
     plugins: { legend: { display: false },
-      tooltip: { backgroundColor: "#222", borderColor: "#444", borderWidth: 1, titleColor: "#efefef", bodyColor: "#efefef",
+      tooltip: { backgroundColor: css("--tooltip-bg"), borderColor: css("--border-strong"), borderWidth: 1, titleColor: fg, bodyColor: fg,
+        cornerRadius: 10, padding: 10, usePointStyle: true, boxPadding: 4,
         callbacks: { label: (c) => ` ${c.dataset.label}: ${yFmt(c.parsed.y)}` } } },
     scales: { x: { grid: { display: false }, ticks: { color: txt, maxRotation: 0, autoSkipPadding: 16 }, border: { color: grid } },
               y: { grid: { color: grid }, ticks: { color: txt, callback: (v) => yFmt(v) }, border: { display: false }, beginAtZero: true } },
@@ -499,3 +500,13 @@ window.addEventListener("hashchange", () => showTab(location.hash.slice(1) || "p
   await loadStatus();
   showTab(location.hash.slice(1) || "panel");
 })();
+
+$("#app-quit").addEventListener("click", async () => {
+  if (!confirm("Kanal Paneli kapansın mı? Kapalıyken saatlik veri toplanmaz.")) return;
+  await api("/api/shutdown", { method: "POST" }).catch(() => {});
+  document.body.innerHTML = '<div style="margin:auto;padding:60px;text-align:center;font:16px -apple-system,system-ui;color:#8e8e93">Kanal Paneli kapandı. Tekrar açmak için uygulama simgesine tıkla.</div>';
+});
+
+// Mac açık/koyu moda geçince grafikleri yeni renklerle çiz
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => location.reload());
+if (window.Chart) { Chart.defaults.font.family = '-apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif'; }
