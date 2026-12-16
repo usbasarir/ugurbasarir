@@ -258,3 +258,7 @@ button.danger:hover { background: color-mix(in srgb, var(--bad) 12%, transparent
 .score.warn, .pill.warn { color: #c98a00; background: rgba(255, 179, 64, .16); }
 .score.bad, .pill.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) 14%, transparent); }
 .topic ol { margin: 6px 0 0; padding-left: 20px; }
+
+.paket{border:1px solid var(--accent,#0a84ff);border-radius:12px;padding:10px 12px;margin:6px 0;background:color-mix(in srgb,var(--accent,#0a84ff) 8%,transparent)}
+.paket .pk-t{font-weight:650;font-size:1.05em;margin:2px 0 4px}
+.paket .small-h{font-size:.75em;text-transform:uppercase;letter-spacing:.04em}

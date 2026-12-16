@@ -224,14 +224,14 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
   "karsi_guc": "kimi alt ettiği",
   "hikaye": "ne yaptığı, 2-3 cümle, sonucu ele verme",
   "acilis": "ilk cümlede kullanılabilecek tuhaf, somut ayrıntı",
-  "kapak": "tek görüntüde ne anlatılır",
+  "paket_baslik": "videoyu paketleyeceğimiz YouTube başlığı: tek vaat, merak açar, cevabı vermez, gerçek kurbanın adı yok",
+  "paket_kapak": "o başlıkla giden kapak: tek görüntüde ne var + üstündeki 2-4 kelimelik yazı (başlığı tekrar etmez)",
   "neden_izletir": "hangi son videoya benziyor ve neden",
   "zayif_yan": "elenen konulardaki risklerden biri var mı",
-  "baslik_fikri": "tek vaatli başlık",
   "sure": "Uzun (~20 dk)" ya da "Kısa (10-12 dk)",
   "turkce_durum": "Türkçe YouTube'da yapıldı mı, kim, ne kadar izlendi, ne zaman; emin değilsen 'kontrol et'",
   "kaynak": "Güçlü / Orta / Zayıf",
-  "karar": "Yap / Açıyı değiştir / Ele",
+  "karar": "Yap / Açıyı değiştir" (Ele dediğin konuyu hiç yazma),
   "puan": 1-10,
   "malzeme_dk": sayı,
   "sahneler": ["sahne 1", "sahne 2", "..."],
@@ -266,6 +266,8 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
             b = yt["blocker"]
             dropped.append(f"{it.get('baslik', '')} ({b['channel']}, {research._k(b['views'])}, {b['published'][:4]})")
             continue
+        if str(it.get("karar", "")).strip().lower().startswith("ele"):
+            continue
         it["_yt"] = yt
         kept.append(it)
 
@@ -274,13 +276,9 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
             p = float(it.get("puan") or 0)
         except (TypeError, ValueError):
             p = 0
-        return (str(it.get("karar", "")).lower().startswith("ele"), -p)
+        return (not str(it.get("karar", "")).lower().startswith("yap"), -p)
     kept.sort(key=rank)
     kept = kept[:count]
-    if shallow:
-        notes.append(f"Derinliği {min_depth} dakikayı doldurmadığı için elenen: " + "; ".join(shallow))
-    if dropped:
-        notes.append("Türkçe YouTube'da son yıllarda çok izlendiği için elenen: " + "; ".join(dropped))
 
     batch = uuid.uuid4().hex[:8]
     with db.tx() as c:
@@ -444,7 +442,20 @@ Uğur'la konuşur gibi samimi ve doğrudan ol.
 === KANAL PROFİLİ ===
 {_profile_text()}
 
-{references.prompt_block()}"""
+{references.prompt_block()}
+{LONG_RULES if fmt != "short" else ""}"""
+
+
+LONG_RULES = """=== UZUNLUK VE HOOK (Uğur'un kesin isteği) ===
+- Uzun videonun tam metni 2.000-2.500 kelime olur; ne kısa ne uzun. Tam metin yazdığında, düzelttiğinde ya da
+  birleştirdiğinde bu aralıkta tut ve metnin sonuna "(~N kelime)" yaz. Sadece iskelet ya da tek bölüm yazıyorsan
+  bölümlerin toplamı bu aralığa sığacak şekilde planla.
+- Hook her zaman iki ayrı hâlde yazılır, Uğur birini seçer:
+  1) HABER HOOK'U: açılış kalıbıyla, haber gibi: kesin tarih, tek belirleyici ayrıntısıyla kişi, güçlü fiil,
+     belirli yer, güç dengesizliği, beklenen sonuç ve bozulacağını haber veren son cümle.
+  2) KEŞİF HOOK'U: hikâyenin ortasından, bir keşif anından açılır: biri bir şeyi görür, bulur ya da fark eder;
+     o an tek tuhaf ayrıntıyla kurulur, merak soru olarak bırakılır (Tilly hook'u gibi).
+  İkisini "Hook 1 (haber)" ve "Hook 2 (keşif)" başlıklarıyla ayrı ver."""
 
 
 def create_script(title: str, fmt: str, notes: str, provider: str | None = None) -> dict:
@@ -452,8 +463,9 @@ def create_script(title: str, fmt: str, notes: str, provider: str | None = None)
     user = (f"KONU: {title}\n\nNOTLAR / KAYNAKLAR:\n{notes or '(yok)'}\n\n"
             + ("Shorts senaryosunu yaz. Önce hook için 2 alternatif ver, sonra tam metni yaz."
                if fmt == "short" else
-               "Kılavuzdaki çalışma sırasına uy: bu aşamada ana soru, bölüm iskeleti ve açılışı yaz. "
-               "Notlarda başka bir aşama istendiyse onu yaz."))
+               "Kılavuzdaki çalışma sırasına uy: bu aşamada ana soru, bölüm iskeleti (2.000-2.500 kelimelik "
+               "tam metne göre, her bölümün yaklaşık kelime sayısıyla) ve iki hook'u (Hook 1 haber, Hook 2 keşif) "
+               "yaz. Notlarda başka bir aşama istendiyse onu yaz."))
     r = llm.ask(provider, _style_system(fmt), user, search=False)
     now = db.now_iso()
     with db.tx() as c:

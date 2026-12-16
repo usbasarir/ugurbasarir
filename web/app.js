@@ -307,10 +307,10 @@ async function loadTopics() {
       </div>
       <div class="row gap">${scoreBadge(t)}${t.karar ? `<span class="pill ${/^yap/i.test(t.karar) ? "good" : /^ele/i.test(t.karar) ? "bad" : "warn"}">${esc(t.karar)}</span>` : ""}
         ${t.format ? `<span class="pill live">${esc(t.format)}</span>` : ""}${t.malzeme_dk ? `<span class="pill live">malzeme ~${esc(t.malzeme_dk)} dk</span>` : ""}${t.kaynak ? `<span class="pill live">kaynak: ${esc(t.kaynak)}</span>` : ""}</div>
-      ${t.baslik_fikri ? `<div><b>Başlık fikri:</b> ${esc(t.baslik_fikri)}</div>` : ""}
+      ${t.paket_baslik || t.baslik_fikri ? `<div class="paket"><div class="muted small-h">Paket</div><div class="pk-t">${esc(t.paket_baslik || t.baslik_fikri)}</div>${t.paket_kapak || t.kapak ? `<div><b>Kapak:</b> ${esc(t.paket_kapak || t.kapak)}</div>` : ""}</div>` : ""}
       ${t.hook ? `<div class="hook">“${esc(t.hook)}”</div>` : ""}
       ${field("Karakter", t.karakter)}${field("Karşısındaki güç", t.karsi_guc)}${field("Hikâye", t.hikaye)}
-      ${field("Kapak", t.kapak)}${field("Neden izletir", t.reason)}${field("Zayıf yanı", t.zayif_yan || t.risk, "muted")}
+      ${field("Neden izletir", t.reason)}${field("Zayıf yanı", t.zayif_yan || t.risk, "muted")}
       ${field("Türkçe YouTube durumu", t.turkce_durum, "muted")}${t.kanit ? field("Kanıt", t.kanit, "muted") : ""}
       ${ytEvidence(t.youtube)}
       ${Array.isArray(t.sahneler) && t.sahneler.length ? `<details><summary>Sahne iskeleti (${t.sahneler.length})</summary><ol>${t.sahneler.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></details>` : ""}
@@ -340,7 +340,7 @@ async function loadTopics() {
     $(".to-script", el).addEventListener("click", () => {
       $("#s-title").value = t.title;
       $("#s-format").value = /shorts/i.test(t.format) ? "short" : "long";
-      $("#s-notes").value = [t.hook && "Önerilen hook: " + t.hook, t.reason && "Neden: " + t.reason, t.kanit && "Kanıt: " + t.kanit].filter(Boolean).join("\n");
+      $("#s-notes").value = [(t.paket_baslik || t.baslik_fikri) && "Paket başlık: " + (t.paket_baslik || t.baslik_fikri), (t.paket_kapak || t.kapak) && "Kapak: " + (t.paket_kapak || t.kapak), t.hook && "Açılış ayrıntısı: " + t.hook, t.karakter && "Karakter: " + t.karakter, t.hikaye && "Hikâye: " + t.hikaye, Array.isArray(t.sahneler) && t.sahneler.length && "Sahneler:\n- " + t.sahneler.join("\n- "), t.reason && "Neden: " + t.reason, t.kanit && "Kanıt: " + t.kanit].filter(Boolean).join("\n");
       showTab("senaryo");
     });
   });
@@ -364,6 +364,12 @@ async function loadScripts() {
     STATE.version = null; renderScript(await api(`/api/scripts/${li.dataset.id}`));
   }));
 }
+function wordBadge(s, v) {
+  if (s.format === "short" || v.kind === "review" || v.kind === "video") return "";
+  const n = (v.content || "").replace(/[#*_>`-]/g, " ").split(/\s+/).filter(Boolean).length;
+  const ok = n >= 2000 && n <= 2500;
+  return ` · <span class="pill ${ok ? "good" : n < 1200 ? "live" : "warn"}" title="Hedef: 2.000-2.500 kelime">${n.toLocaleString("tr-TR")} kelime${ok ? "" : n < 1200 ? " (taslak)" : n < 2000 ? " · kısa" : " · uzun"}</span>`;
+}
 const KIND = { draft: "Taslak", review: "İnceleme", merge: "Birleştirme", edit: "Düzeltme", manual: "Elle", video: "Video planı" };
 function renderScript(s, versionId) {
   STATE.script = s;
@@ -379,7 +385,7 @@ function renderScript(s, versionId) {
       <button class="ghost small" id="s-del">Sil</button></div>
     <div class="versions">${vs.map((v, i) => `<button data-v="${v.id}" class="${v.id === cur.id ? "active" : ""} kind-${v.kind}" title="${esc(v.instruction || "")}">
       v${i + 1} · ${KIND[v.kind] || v.kind} · ${esc(shortModel(v.provider))}</button>`).join("")}</div>
-    <div class="meta">${esc(cur.instruction || "")} · ${new Date(cur.created_at).toLocaleString("tr-TR")}</div>
+    <div class="meta">${esc(cur.instruction || "")} · ${new Date(cur.created_at).toLocaleString("tr-TR")}${wordBadge(s, cur)}</div>
     <div class="toolbar">
       <div><h4>1. İncelet</h4>
         <label><input type="checkbox" value="gemini" class="rv" checked> Gemini</label>
