@@ -14,13 +14,14 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 const revCur = () => STATE.dash?.revenue_currency || STATE.status?.revenue_currency || "USD";
 const money = (v, d) => v == null || isNaN(v) ? "–" : new Intl.NumberFormat("tr-TR", { style: "currency", currency: revCur(),
   maximumFractionDigits: d ?? (Math.abs(v) < 100 ? 2 : 0), minimumFractionDigits: d ?? (Math.abs(v) < 100 ? 2 : 0) }).format(v);
+const evMark = (v) => (v.ev_estimated ? '<span class="muted" title="Geçici: herkese açık sayaç">~</span>' : "");
 const showShorts = () => !!STATE.settings?.show_shorts;
 const SERIES = () => showShorts() ? [["short", "Shorts", "--series-2"], ["long", "Uzun video", "--series-1"]] : [["long", "Uzun video", "--series-1"]];
 function legends() {
   const html = SERIES().length > 1 ? SERIES().map(([, l, c]) => `<span class="lg" style="background:var(${c})"></span>${l}`).join(" ") : "";
   $$("#tab-panel .legend").forEach((el) => { el.innerHTML = html; el.hidden = !html; });
 }
-let STATE = { status: null, settings: null, days: 28, dailyMetric: "views", dash: null, script: null, version: null };
+let STATE = { status: null, settings: null, days: 28, dailyMetric: "engaged_views", dash: null, script: null, version: null };
 const charts = {};
 
 async function api(path, opts = {}) {
@@ -58,6 +59,7 @@ async function loadStatus() {
   const h = s.last_sync.hourly, d = s.last_sync.daily;
   const when = (x) => (x ? new Date(x.ts).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) + (x.ok ? "" : " ⚠") : "–");
   $("#sync-info").textContent = `Saatlik: ${when(h)} · Günlük: ${when(d)}`;
+  $("#sync-info").title = [h, d].filter((x) => x && !x.ok).map((x) => x.message).join("\n");
   const hint = $("#setup-hint");
   const steps = [];
   if (!s.demo && !s.youtube.connected) steps.push("YouTube kanalını bağla");
@@ -93,16 +95,16 @@ async function loadDashboard() {
   $("#range-label").textContent = `${d.range.start} – ${d.range.end} · önceki ${d.range.days} günle kıyas`;
   legends(); drawKpis(d); drawDaily(); drawHourly(d.hourly); drawRevenue(d);
   const st = showShorts();
-  $("#top-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th class="num">Günlük ort.</th><th class="num">Toplam</th><th class="num">RPM</th></tr>` +
+  $("#top-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th class="num">Günlük ort.</th><th class="num">Etkileşimli</th><th class="num">RPM</th></tr>` +
     d.top.filter((v) => v.views_per_day >= 0 && v.age_days <= 60).slice(0, 8).map((v) =>
       `<tr><td>${esc(v.title)}</td>${st ? `<td><span class="pill ${v.content_type}">${TYPE[v.content_type]}</span></td>` : ""}
-       <td class="num">${fmt(v.views_per_day)}</td><td class="num">${fmt(v.public_views)}</td><td class="num">${money(v.rpm, 2)}</td></tr>`).join("");
+       <td class="num">${evMark(v)}${fmt(v.views_per_day)}</td><td class="num">${evMark(v)}${fmt(v.ev)}</td><td class="num">${money(v.rpm, 2)}</td></tr>`).join("");
 }
 
 function drawKpis(d) {
   const tiles = [
     ["Tahmini gelir", (r) => r.rev, money], ["RPM", (r) => r.rpm, (v) => money(v, 2)],
-    ["İzlenme", (r) => r.v], ["Etkileşimli izlenme", (r) => r.ev],
+    ["Etkileşimli izlenme", (r) => r.ev ?? r.v], ["Günlük ort. etkileşimli", (r) => (r.ev ?? r.v) == null ? null : (r.ev ?? r.v) / d.range.days],
     ["İzlenme süresi", (r) => (r.mw ?? 0) / 60, (v) => compact(v) + " sa"],
     ["Abone (net)", (r) => (r.sg ?? 0) - (r.sl ?? 0), (v) => (v > 0 ? "+" : "") + compact(v)],
   ];
@@ -202,13 +204,13 @@ async function loadVideos() {
   const type = showShorts() ? vType : "long";
   const vs = await api(`/api/videos?sort=${$("#vsort").value}${type ? "&type=" + type : ""}`);
   const st = showShorts();
-  $("#video-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th>Yayın</th><th class="num">İzlenme</th><th class="num">Etkileşimli</th>
+  $("#video-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th>Yayın</th><th class="num">Etkileşimli izlenme</th><th class="num">Günlük ort.</th>
     <th class="num">İzlenme oranı</th><th class="num">Ort. süre</th><th class="num">Beğeni %</th><th class="num">Yorum</th><th class="num">Paylaşım</th>
     <th class="num">Abone</th><th class="num">Gelir</th><th class="num">RPM</th><th class="num">Kat skoru</th></tr>` +
     vs.map((v) => `<tr><td><a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a></td>
       ${st ? `<td><span class="pill ${v.content_type}">${TYPE[v.content_type] || v.content_type}</span></td>` : ""}
       <td>${new Date(v.published_at).toLocaleDateString("tr-TR")}</td>
-      <td class="num">${fmt(v.public_views)}</td><td class="num">${fmt(v.engaged_views)}</td>
+      <td class="num">${evMark(v)}${fmt(v.ev)}</td><td class="num">${evMark(v)}${fmt(v.views_per_day)}</td>
       <td class="num">${v.avg_view_pct == null ? "–" : "%" + fmt(v.avg_view_pct, 0)}</td>
       <td class="num">${v.avg_view_duration == null ? "–" : fmt(v.avg_view_duration) + " sn"}</td>
       <td class="num">${fmt(v.like_rate, 1)}</td><td class="num">${fmt(v.comments)}</td><td class="num">${fmt(v.shares)}</td>

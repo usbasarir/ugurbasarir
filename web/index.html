@@ -38,8 +38,8 @@
   <div id="kpis"></div>
   <p class="muted small" id="rev-note" hidden></p>
   <div class="grid2">
-    <div class="card"><div class="card-h"><h3>Günlük izlenme</h3><div class="seg small" id="daily-metric">
-      <button data-m="views" class="active">İzlenme</button><button data-m="engaged_views">Etkileşimli</button><button data-m="minutes_watched">İzlenme süresi</button></div></div>
+    <div class="card"><div class="card-h"><h3>Günlük etkileşimli izlenme</h3><div class="seg small" id="daily-metric">
+      <button data-m="engaged_views" class="active">Etkileşimli izlenme</button><button data-m="minutes_watched">İzlenme süresi</button></div></div>
       <div class="legend"></div>
       <div class="chart"><canvas id="c-daily"></canvas></div></div>
     <div class="card"><div class="card-h"><h3>Saatlik izlenme artışı <span class="muted small">son 72 saat, herkese açık sayaçtan</span></h3></div>
@@ -63,12 +63,12 @@
     <div class="row gap">
       <div class="seg" id="vtype" hidden><button data-t="" class="active">Tümü</button><button data-t="short">Shorts</button><button data-t="long">Uzun</button></div>
       <select id="vsort">
-        <option value="published">Yayın tarihi</option><option value="views">İzlenme</option>
+        <option value="published">Yayın tarihi</option><option value="views">Etkileşimli izlenme</option>
         <option value="outlier">Kat skoru (kanal medyanına göre)</option><option value="retention">İzlenme oranı</option>
       </select>
     </div>
   </div>
-  <p class="muted small">Kat skoru: videonun izlenmesi ÷ aynı türdeki videolarının medyanı. 3x = normalin üç katı tuttu.</p>
+  <p class="muted small">Bütün sayılar ve oranlar etkileşimli izlenmeye göredir. Kat skoru: videonun etkileşimli izlenmesi ÷ videolarının medyanı (3x = normalin üç katı tuttu). RPM = gelir ÷ etkileşimli izlenme × 1000. <b>~</b> işaretli sayılar 3 günden yeni videolarda geçici olarak herkese açık sayaçtan gelir; YouTube etkileşimli izlenmeyi 2-3 gün gecikmeli veriyor.</p>
   <div class="card scroll"><table class="tbl" id="video-table"></table></div>
 </section>
 

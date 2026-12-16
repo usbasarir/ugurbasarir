@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.background import BackgroundScheduler
 
 from . import db, youtube
+from .config import load_settings
 
 log = logging.getLogger("kanal")
 
@@ -28,7 +29,9 @@ def _catch_up():
     now = datetime.now(timezone.utc)
     if not last_h or now - datetime.fromisoformat(last_h["ts"]) > timedelta(minutes=55):
         _safe(youtube.sync_hourly)()
-    if not last_d or now - datetime.fromisoformat(last_d["ts"]) > timedelta(hours=20):
+    # Para birimi ayarı değiştiyse (ör. dolardan TL'ye) geliri hemen yeniden çek
+    currency_changed = db.get_meta("revenue_currency", "USD") != (load_settings().get("currency") or "USD").upper()
+    if not last_d or currency_changed or now - datetime.fromisoformat(last_d["ts"]) > timedelta(hours=20):
         _safe(youtube.sync_daily)()
 
 

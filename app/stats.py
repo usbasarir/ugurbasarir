@@ -25,17 +25,17 @@ def _sum_period(start: str, end: str) -> dict:
                   SUM(monetized_playbacks) mp
            FROM daily_revenue WHERE date BETWEEN ? AND ? GROUP BY content_type""", (start, end)):
         out.setdefault(r["t"], {}).update(r)
-    # RPM, YouTube Studio'daki gibi: gelir / izlenme × 1000. Gelir son günler için gecikmeli geldiğinden
+    # RPM: gelir / etkileşimli izlenme × 1000 (para etkileşimli izlenmeden kazanılıyor). Gelir son günler için gecikmeli geldiğinden
     # sadece geliri yazılmış günlerin izlenmesi sayılır; yoksa RPM olduğundan düşük çıkar.
     for t, r in out.items():
-        v = r.get("v") or 0
+        v = r.get("ev") or r.get("v") or 0  # oranlar etkileşimli izlenme üzerinden
         inter = (r.get("l") or 0) + (r.get("c") or 0) + (r.get("s") or 0)
         r["engagement_rate"] = inter / v * 100 if v else None
         r["rpm"] = None
         if r.get("rev") is None:
             continue
         type_filter = "" if t == "all" else "AND d.content_type = :t"
-        rv = db.one(f"""SELECT SUM(d.views) v, MAX(d.date) last FROM daily d
+        rv = db.one(f"""SELECT SUM(COALESCE(d.engaged_views, d.views)) v, MAX(d.date) last FROM daily d
                         WHERE d.date BETWEEN :s AND :e {type_filter}
                           AND d.date IN (SELECT date FROM daily_revenue
                                          WHERE revenue > 0 AND content_type = :t AND date BETWEEN :s AND :e)""",
@@ -103,27 +103,34 @@ def videos(limit: int = 500, sort: str = "published", ctype: str | None = None) 
            FROM videos v LEFT JOIN video_stats s ON s.video_id = v.id""")
     now = datetime.now(timezone.utc)
     # Aynı türdeki videoların medyanına göre "kaç kat tuttu" skoru (7 günden eski videolar)
-    medians = {}
-    for t in {v["content_type"] for v in vs}:
-        pool = [v["public_views"] or 0 for v in vs if v["content_type"] == t and
-                (now - _dt(v["published_at"])).days >= 7]
-        medians[t] = statistics.median(pool) if pool else None
+    # Asıl ölçü etkileşimli izlenme. Analytics 2-3 gün gecikmeli olduğundan 3 günden yeni videolarda
+    # (ya da Analytics'te henüz olmayanlarda) geçici olarak herkese açık sayaç kullanılır.
     for v in vs:
         age = max((now - _dt(v["published_at"])).total_seconds() / 86400, 0.04)
         v["age_days"] = round(age, 1)
-        v["views_per_day"] = (v["public_views"] or 0) / age
+        if v.get("engaged_views") is not None and age >= 3:
+            v["ev"], v["ev_estimated"] = v["engaged_views"], False
+        else:
+            v["ev"], v["ev_estimated"] = v["public_views"] or 0, True
+    medians = {}
+    for t in {v["content_type"] for v in vs}:
+        pool = [v["ev"] for v in vs if v["content_type"] == t and v["age_days"] >= 7]
+        medians[t] = statistics.median(pool) if pool else None
+    for v in vs:
+        age = max(v["age_days"], 0.04)
+        v["views_per_day"] = v["ev"] / age
         m = medians.get(v["content_type"])
-        v["outlier"] = round((v["public_views"] or 0) / m, 2) if m else None
-        pv = v["public_views"] or 0
+        v["outlier"] = round(v["ev"] / m, 2) if m else None
+        pv = v["ev"]
         v["like_rate"] = round((v["likes"] or 0) / pv * 100, 2) if pv else None
-        av = v.get("a_views") or 0
+        av = v.get("engaged_views") or v.get("a_views") or 0
         v["rpm"] = round(v["revenue"] / av * 1000, 2) if v.get("revenue") is not None and av else None
         v["type_label"] = TYPE_LABEL.get(v["content_type"], v["content_type"])
     if ctype:
         vs = [v for v in vs if v["content_type"] == ctype]
     keys = {
         "published": lambda v: v["published_at"],
-        "views": lambda v: v["public_views"] or 0,
+        "views": lambda v: v["ev"],
         "outlier": lambda v: v["outlier"] or 0,
         "retention": lambda v: v["avg_view_pct"] or 0,
         "recent_perf": lambda v: v["views_per_day"] if v["age_days"] <= 60 else -1,
@@ -154,6 +161,9 @@ def channel_summary(max_titles: int = 400) -> str:
     cur = (load_settings().get("currency") or "USD").upper()
     sym = {"TRY": "₺", "USD": "$", "EUR": "€"}.get(cur, cur + " ")
     types = ("short", "long", "live") if show_shorts else ("long",)
+    out.append("ÖLÇÜ: Asıl ölçü ETKİLEŞİMLİ İZLENME'dir; para ve gerçek izlenme oradan gelir. Bütün kıyas, oran ve "
+               "yorumları etkileşimli izlenmeye göre yap; normal (herkese açık) izlenme sayısını baz alma. "
+               f"Gelirler {cur} cinsindendir; RPM = gelir / etkileşimli izlenme × 1000.")
     if not show_shorts:
         out.append("ODAK: Kanal sahibi sadece UZUN VİDEOLARLA ilgileniyor. Shorts verisi bilerek verilmedi; "
                    "analiz, rapor ve önerileri sadece uzun videolar için yap.")
@@ -169,7 +179,7 @@ def channel_summary(max_titles: int = 400) -> str:
                 return ""
             return f" ({(c[k] - p[k]) / p[k] * 100:+.0f}%)"
         out.append(
-            f"- {TYPE_LABEL[t]}: izlenme {_fmt(c.get('v'))}{ch_('v')}, etkileşimli izlenme {_fmt(c.get('ev'))}{ch_('ev')}, "
+            f"- {TYPE_LABEL[t]}: etkileşimli izlenme {_fmt(c.get('ev'))}{ch_('ev')} (asıl ölçü), izlenme {_fmt(c.get('v'))}, "
             f"izlenme süresi {_fmt((c.get('mw') or 0) / 60)} saat{ch_('mw')}, ort. izleme süresi {_fmt(c.get('avd'))} sn, "
             f"ort. izlenme oranı %{_fmt(c.get('avp'), 1)}, abone +{_fmt(c.get('sg'))}/-{_fmt(c.get('sl'))}, "
             f"etkileşim oranı %{_fmt(c.get('engagement_rate'), 2)}"
@@ -188,7 +198,7 @@ def channel_summary(max_titles: int = 400) -> str:
             continue
         top = sorted(pool, key=lambda v: v["outlier"] or 0, reverse=True)[:15]
         bottom = sorted(pool, key=lambda v: v["outlier"] or 0)[:8]
-        out.append(f"\nEN ÇOK TUTAN {TYPE_LABEL[t].upper()} (kanal medyanına göre kat):")
+        out.append(f"\nEN ÇOK TUTAN {TYPE_LABEL[t].upper()} (etkileşimli izlenmeye göre, kanal medyanının kaç katı):")
         out += [_vline(v) for v in top]
         out.append(f"\nEN AZ TUTAN {TYPE_LABEL[t].upper()}:")
         out += [_vline(v) for v in bottom]
@@ -206,7 +216,7 @@ def channel_summary(max_titles: int = 400) -> str:
 
     out.append(f"\nKANALDAKİ TÜM VİDEO BAŞLIKLARI (yeniden eskiye, en fazla {max_titles}):")
     for v in sorted(vs, key=lambda v: v["published_at"], reverse=True)[:max_titles]:
-        out.append(f"- [{v['type_label']}] {v['published_at'][:10]} | {v['title']} | {_fmt(v['public_views'])} izlenme")
+        out.append(f"- [{v['type_label']}] {v['published_at'][:10]} | {v['title']} | {_fmt(v['ev'])} etkileşimli izlenme")
     return "\n".join(out)
 
 
@@ -214,13 +224,13 @@ def _vline(v: dict) -> str:
     extra = []
     if v.get("avg_view_pct"):
         extra.append(f"izlenme oranı %{v['avg_view_pct']:.0f}")
-    if v.get("engaged_views"):
-        extra.append(f"etkileşimli {_fmt(v['engaged_views'])}")
+    if v.get("public_views"):
+        extra.append(f"herkese açık sayaç {_fmt(v['public_views'])}")
     if v.get("like_rate") is not None:
         extra.append(f"beğeni %{v['like_rate']}")
     if v.get("subs_gained"):
         extra.append(f"+{v['subs_gained']} abone")
     if v.get("rpm") is not None:
         extra.append(f"RPM {v['rpm']}")
-    return (f"- {v['title']} | {v['published_at'][:10]} | {_fmt(v['public_views'])} izlenme | "
+    return (f"- {v['title']} | {v['published_at'][:10]} | {_fmt(v['ev'])} etkileşimli izlenme | "
             f"{v['outlier']}x | " + ", ".join(extra))

@@ -51,6 +51,11 @@ def get_settings():
 @app.post("/api/settings")
 def post_settings(body: dict = Body(...)):
     save_settings(body)
+    # Para birimi değiştiyse geliri arka planda yeniden çek
+    if "currency" in body and not DEMO and youtube.is_connected() \
+            and db.get_meta("revenue_currency", "USD") != str(body["currency"]).upper():
+        import threading
+        threading.Thread(target=youtube.sync_daily, daemon=True).start()
     return public_settings()
 
 

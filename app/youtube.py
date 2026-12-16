@@ -296,17 +296,27 @@ def sync_analytics(days: int = 120, currency: str = "USD") -> str:
             notes.append(f"Gelir verisi alınamadı: {e.resp.status}")
 
     # 3) Video başına toplamlar (en çok izlenen 200 video)
-    h, data = _query(api, start=start_all, end=end, dims="video",
-                     required=["views", "estimatedMinutesWatched", "averageViewDuration",
-                               "averageViewPercentage", "likes", "comments", "shares",
-                               "subscribersGained"],
-                     optional=["engagedViews"], sort="-views", maxResults=200)
+    # API tek seferde en fazla 200 video verir; 1000 videoya kadar sayfa sayfa çek
+    h, data = [], []
+    for page in range(5):
+        ph, pdata = _query(api, start=start_all, end=end, dims="video",
+                           required=["views", "estimatedMinutesWatched", "averageViewDuration",
+                                     "averageViewPercentage", "likes", "comments", "shares",
+                                     "subscribersGained"],
+                           optional=["engagedViews"], sort="-views", maxResults=200, startIndex=page * 200 + 1)
+        h = h or ph
+        data += pdata
+        if len(pdata) < 200:
+            break
     revenue = {}
     try:
-        rh, rdata = _query(api, start=start_all, end=end, dims="video", required=["estimatedRevenue"],
-                           optional=[], sort="-estimatedRevenue", maxResults=200,
-                           currency=currency)
-        revenue = {row[0]: row[1] for row in rdata}
+        for page in range(5):
+            rh, rdata = _query(api, start=start_all, end=end, dims="video", required=["estimatedRevenue"],
+                               optional=[], sort="-estimatedRevenue", maxResults=200,
+                               startIndex=page * 200 + 1, currency=currency)
+            revenue.update({row[0]: row[1] for row in rdata})
+            if len(rdata) < 200:
+                break
     except HttpError:
         pass
     with db.tx() as con:
