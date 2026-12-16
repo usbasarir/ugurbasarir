@@ -20,6 +20,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>NSDesktopFolderUsageDescription</key><string>Kanal Paneli, Masaüstü'ndeki kanal-paneli, Script Referans ve Projeler klasörlerini kullanır.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>Kanal Paneli proje dosyalarını okumak için erişim ister.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>Kanal Paneli indirilen görselleri projeye almak için erişim ister.</string>
 </dict></plist>
 PLIST
 
@@ -33,7 +36,19 @@ P="\$(/bin/zsh -ilc 'printf "%s" "\$PATH"' 2>/dev/null | tail -n 1)"
 export PATH="\$PATH:/opt/homebrew/bin:/usr/local/bin:\$HOME/.local/bin"
 
 if curl -fs -o /dev/null "\$URL/api/status"; then open "\$URL"; exit 0; fi
-cd "\$REPO" || { osascript -e 'display alert "Kanal Paneli klasörü bulunamadı" message "'"\$REPO"'"'; exit 1; }
+if [ ! -d "\$REPO" ]; then
+  osascript -e 'display alert "Kanal Paneli klasörü bulunamadı" message "'"\$REPO"'"'; exit 1
+fi
+# macOS Masaüstü/Belgeler klasörlerini korur: izin yoksa kullanıcıya nasıl vereceğini göster
+if ! ls "\$REPO" >/dev/null 2>&1 || ! [ -r "\$REPO/baslat.command" ]; then
+  BTN=\$(osascript -e 'button returned of (display dialog "Kanal Paneli'"'"'nin Masaüstü klasörüne erişim izni yok.\n\nAçılacak ayarda + düğmesine bas, Uygulamalar klasöründen Kanal Paneli'"'"'ni seç ve anahtarını aç. Sonra Kanal Paneli'"'"'ni yeniden aç." buttons {"Vazgeç", "Ayarları aç"} default button 2 with title "İzin gerekiyor" with icon caution)' 2>/dev/null)
+  if [ "\$BTN" = "Ayarları aç" ]; then
+    open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+    open -R "\$(cd "\$(dirname "\$0")/../.." && pwd)"
+  fi
+  exit 1
+fi
+cd "\$REPO" || exit 1
 osascript -e 'display notification "Güncelleniyor ve açılıyor…" with title "Kanal Paneli"' >/dev/null 2>&1
 mkdir -p data
 git pull -q --ff-only >> data/uygulama.log 2>&1 || true
@@ -59,6 +74,8 @@ if [ -f "$REPO/mac/icon.png" ] && command -v iconutil >/dev/null; then
   done
   iconutil -c icns "$T" -o "$APP/Contents/Resources/AppIcon.icns" && rm -rf "$(dirname "$T")"
 fi
+# Yerel imza: macOS verdiğin izni uygulamaya bağlı tutsun
+codesign --force --deep -s - "$APP" >/dev/null 2>&1 || true
 touch "$APP"
 echo ""
 echo "  Hazır: $APP"
