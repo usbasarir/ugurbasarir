@@ -152,7 +152,7 @@ function drawHourly(rows) {
   const ds = [["short", "Shorts", "--series-1"], ["long", "Uzun video", "--series-2"]].map(([t, label, col]) => {
     const s = series(rows, t, "views", (r) => r.ts);
     return { label, data: hours.map((h) => s.get(h) ?? 0), backgroundColor: css(col), borderColor: css("--surface-1"),
-      borderWidth: { top: 2 }, borderRadius: 4, borderSkipped: "bottom", stack: "a", barPercentage: 0.9, categoryPercentage: 0.9 };
+      borderWidth: { top: 2 }, borderRadius: 4, borderSkipped: "bottom", stack: "a", barPercentage: 0.9, categoryPercentage: 0.9, maxBarThickness: 28 };
   });
   const o = baseOpts(); o.scales.x.stacked = true; o.scales.y.stacked = true;
   chart("c-hourly", { type: "bar", data: { labels: lab, datasets: ds }, options: o });
