@@ -39,7 +39,7 @@ Mac'te sonraki seferlerde Finder'dan `baslat.command` dosyasına çift tıklaman
 
 Önce örnek verilerle denemek istersen: `./baslat.command --demo`
 
-**Mac uygulaması (önerilen):** Bir kez `./mac/uygulama-kur.sh` çalıştır. Uygulamalar klasörüne **Kanal Paneli** gelir, istersen Dock'a sürükle. Bundan sonra Terminal'e gerek kalmaz: simgeye tıklayınca uygulama kendini GitHub'dan günceller, arka planda başlar ve paneli açar. Kapatmak için **Ayarlar → Uygulamayı kapat**. Hata olursa ayrıntı `data/uygulama.log` dosyasında.
+**Mac uygulaması (önerilen):** Bir kez `./mac/uygulama-kur.sh` çalıştır. Xcode kuruluysa `mac/KanalPaneli/KanalPaneli.swift` derlenir ve Uygulamalar klasörüne kendi penceresi olan **Kanal Paneli** gelir; Xcode yoksa paneli tarayıcıda açan basit bir sürüm kurulur. Bundan sonra Terminal'e gerek kalmaz: simgeye tıklayınca uygulama kendini GitHub'dan günceller, sunucuyu arka planda başlatır ve paneli gösterir. Pencereyi kapatınca (⌘W) arka planda veri toplamaya devam eder; tamamen kapatmak için ⌘Q. İlk açılışta macOS Masaüstü izni isteyebilir (Sistem Ayarları → Gizlilik ve Güvenlik → Tam Disk Erişimi → Kanal Paneli). Hata olursa ayrıntı `data/uygulama.log` dosyasında.
 
 ### 2. YouTube bağlantısı (Google Cloud, ücretsiz)
 

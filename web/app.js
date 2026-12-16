@@ -503,6 +503,7 @@ window.addEventListener("hashchange", () => showTab(location.hash.slice(1) || "p
 
 $("#app-quit").addEventListener("click", async () => {
   if (!confirm("Kanal Paneli kapansın mı? Kapalıyken saatlik veri toplanmaz.")) return;
+  if (window.webkit?.messageHandlers?.app) return window.webkit.messageHandlers.app.postMessage("quit");
   await api("/api/shutdown", { method: "POST" }).catch(() => {});
   document.body.innerHTML = '<div style="margin:auto;padding:60px;text-align:center;font:16px -apple-system,system-ui;color:#8e8e93">Kanal Paneli kapandı. Tekrar açmak için uygulama simgesine tıkla.</div>';
 });

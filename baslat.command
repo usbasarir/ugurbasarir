@@ -38,4 +38,4 @@ if [ ! -d .venv ]; then
   .venv/bin/pip install -q --upgrade pip
 fi
 .venv/bin/pip install -q -r requirements.txt || { echo "Paketler kurulamadı (internet bağlantısını kontrol et)."; read -r; exit 1; }
-.venv/bin/python run.py "$@"
+exec .venv/bin/python run.py "$@"
