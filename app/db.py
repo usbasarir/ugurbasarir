@@ -49,6 +49,15 @@ CREATE TABLE IF NOT EXISTS video_stats (
 );
 CREATE TABLE IF NOT EXISTS profile (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS ref_channels (
+    channel_id TEXT PRIMARY KEY, query TEXT, title TEXT, handle TEXT, uploads TEXT,
+    subs INTEGER, views INTEGER, video_count INTEGER, fetched_at TEXT
+);
+CREATE TABLE IF NOT EXISTS ref_videos (
+    video_id TEXT PRIMARY KEY, channel_id TEXT, title TEXT, published_at TEXT, duration_sec INTEGER,
+    views INTEGER, fetched_at TEXT
+);
+CREATE TABLE IF NOT EXISTS yt_search_cache (query TEXT PRIMARY KEY, fetched_at TEXT, result TEXT);
 CREATE TABLE IF NOT EXISTS topics (
     id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id TEXT, created_at TEXT, provider TEXT,
     title TEXT, format TEXT, hook TEXT, reason TEXT, extra TEXT, vote INTEGER DEFAULT 0,
@@ -81,8 +90,16 @@ def conn() -> sqlite3.Connection:
         c.row_factory = sqlite3.Row
         c.execute("PRAGMA journal_mode=WAL")
         c.executescript(SCHEMA)
+        _migrate(c)
         _local.conn = c
     return c
+
+
+def _migrate(c: sqlite3.Connection) -> None:
+    cols = {r[1] for r in c.execute("PRAGMA table_info(topics)")}
+    if "status" not in cols:  # '' = öneri, 'saved' = sonrası için kaydedildi, 'removed' = kaldırıldı
+        c.execute("ALTER TABLE topics ADD COLUMN status TEXT DEFAULT ''")
+        c.commit()
 
 
 @contextmanager

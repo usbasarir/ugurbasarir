@@ -94,6 +94,8 @@
         <label class="check"><input type="checkbox" id="t-search" checked> Gemini Google Arama'ya da baksın (gündem, başka kanallar)</label>
       </div>
       <button class="primary" id="t-btn">Konu öner</button>
+      <p class="muted small">Nasıl çalışır: önce referans kanalların videolarına ve YouTube'daki "fırsat videolarına" (kanalının normalinin çok üstünde tutmuş ama doymamış videolar) bakılır. Sonra yapay zekâ nişine uyan konuları önerir. En son her konu YouTube'da aranır, belirlediğin sınırın üstünde izlenmiş olanlar elenir. Bir öneri turu YouTube'un günlük ücretsiz kotasının yaklaşık beşte birini kullanır.</p>
+      <div id="t-notes" class="small mt" hidden></div>
     </div>
     <div class="card">
       <h3>Bu konu nasıl? Kanalda yapıldı mı?</h3>
@@ -105,8 +107,20 @@
       <div id="c-result" class="md"></div>
     </div>
   </div>
-  <p class="muted small">👍 / 👎 verdiğin her öneri bir sonraki istekte yapay zekâya geri verilir; öneriler zamanla senin zevkine oturur. 👎 verirken nedenini yazarsan daha hızlı öğrenir.</p>
-  <div id="topic-list"></div>
+  <div class="card">
+    <div class="card-h"><h3>Referans kanallar ve ölçütler</h3><button id="rc-check">Kaydet ve kanalları kontrol et</button></div>
+    <div class="form">
+      <label class="full">Referans kanallar (virgülle; kanal adı, @kullanıcıadı ya da kanal linki) <input id="rc-list" placeholder="Bentropi, Baso"></label>
+      <label>Şundan fazla izlenmiş konuyu önerme <input type="number" id="rc-max" min="10000" step="10000"></label>
+      <label>Fırsat videosu: kanal ortalamasının en az <input type="number" id="rc-ratio" min="2" step="1"> katı</label>
+    </div>
+    <div id="rc-status" class="small"></div>
+  </div>
+  <div class="row between mt">
+    <div class="seg" id="t-view"><button data-s="" class="active">Öneriler</button><button data-s="saved">Kaydedilenler</button><button data-s="removed">Kaldırılanlar</button></div>
+    <span class="muted small">Notlar, 👍/👎, kaydettiklerin ve kaldırdıkların bir sonraki öneride yapay zekâya verilir.</span>
+  </div>
+  <div id="topic-list" class="mt"></div>
 </section>
 
 <!-- SENARYO -->

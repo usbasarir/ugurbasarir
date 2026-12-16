@@ -246,3 +246,10 @@ code { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
 .tiles-h { font-size: 13px; font-weight: 600; margin: 4px 0 8px; }
 #rev-note { margin: -6px 0 16px; }
 #video-table td:first-child { min-width: 260px; }
+.topic .actions { min-width: 300px; }
+.topic .note { width: 220px; }
+.nowrap { flex-wrap: nowrap; }
+button.danger { color: var(--bad); }
+button.danger:hover { background: color-mix(in srgb, var(--bad) 12%, transparent); }
+#t-notes { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; }
+.topic > *:not(.actions) { grid-column: 1; } .topic .actions { grid-row: 1 / span 30; align-self: start; }

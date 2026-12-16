@@ -356,6 +356,9 @@ def sync_daily() -> None:
             if currency_changed:
                 with db.tx() as con:
                     con.execute("DELETE FROM daily_revenue")
+                    con.execute("UPDATE video_stats SET revenue = NULL")
+                    con.execute("INSERT INTO meta(key, value) VALUES('revenue_currency', ?) "
+                                "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (cur,))
             note = sync_analytics(days=365 if first_run or currency_changed else 60, currency=cur)
             db.set_meta("revenue_currency", cur)
             db.log("daily", True, note or "tamam")

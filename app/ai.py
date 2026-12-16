@@ -14,6 +14,8 @@ from pathlib import Path
 from .config import SKILLS_DIR, load_settings, prompt as load_prompt
 
 PROFILE_FIELDS = {
+    "nis": "Kanalın nişi (konu önerileri bu çerçevenin dışına çıkmaz; ne kadar net yazarsan o kadar isabetli öneri)",
+    "firsat_aramalari": "Fırsat araması için YouTube kelimeleri (virgülle; boşsa yapay zekâ nişten çıkarır)",
     "kim": "Kanal kim, ne anlatıyor?",
     "kitle": "Hedef izleyici",
     "tarz": "Anlatım tarzı ve format",
@@ -35,15 +37,24 @@ def _profile_text() -> str:
 
 
 def _feedback_text() -> str:
-    liked = db.rows("SELECT title, note FROM topics WHERE vote > 0 ORDER BY id DESC LIMIT 40")
-    disliked = db.rows("SELECT title, note FROM topics WHERE vote < 0 ORDER BY id DESC LIMIT 60")
+    def lines(sql, label_note):
+        return [f"- {r['title']}" + (f" ({label_note}: {r['note']})" if r["note"] else "") for r in db.rows(sql)]
     out = []
-    if liked:
-        out.append("BEĞENDİĞİ ÖNERİLER:\n" + "\n".join(
-            f"- {r['title']}" + (f" (not: {r['note']})" if r["note"] else "") for r in liked))
+    removed = lines("SELECT title, note FROM topics WHERE status='removed' ORDER BY id DESC LIMIT 80", "neden")
+    disliked = lines("SELECT title, note FROM topics WHERE vote < 0 AND COALESCE(status,'')!='removed' "
+                     "ORDER BY id DESC LIMIT 60", "neden")
+    saved = lines("SELECT title, note FROM topics WHERE status='saved' ORDER BY id DESC LIMIT 40", "not")
+    liked = lines("SELECT title, note FROM topics WHERE vote > 0 AND COALESCE(status,'')!='saved' "
+                  "ORDER BY id DESC LIMIT 40", "not")
+    if removed:
+        out.append("KALDIRDIĞI ÖNERİLER (bunları ve benzerlerini bir daha ASLA önerme):\n" + "\n".join(removed))
     if disliked:
-        out.append("BEĞENMEDİĞİ ÖNERİLER (bunlara benzer şey önerme):\n" + "\n".join(
-            f"- {r['title']}" + (f" (neden: {r['note']})" if r["note"] else "") for r in disliked))
+        out.append("BEĞENMEDİĞİ ÖNERİLER (bunlara benzer şey önerme):\n" + "\n".join(disliked))
+    if saved:
+        out.append("SONRASI İÇİN KAYDETTİĞİ ÖNERİLER (tam aradığı türden; bunları tekrar önerme ama bu çizgide ara):\n"
+                   + "\n".join(saved))
+    if liked:
+        out.append("BEĞENDİĞİ ÖNERİLER:\n" + "\n".join(liked))
     return "\n\n".join(out) or "(Henüz geri bildirim yok.)"
 
 
@@ -104,80 +115,168 @@ def _parse_json_list(text: str) -> list[dict] | None:
         return None
 
 
+TOPIC_RULES = """KONU SEÇME KURALLARIN (sırayla uygula, birine takılan öneriyi yazma):
+1. NİŞ: Kanal belli bir nişe oturtuluyor. Profildeki "Kanalın nişi" tanımı kesin sınırdır. Her öneri bu tanımın
+   tam içinde olmalı. "Genel ilginç bilgi", "şaşırtıcı gerçekler", nişin kenarından geçen konu YASAK. Emin değilsen önerme.
+2. KANIT: Her öneri şu üçünden en az birine dayanmalı ve rakamıyla yazılmalı:
+   a) FIRSAT VİDEOLARI listesindeki bir video (kanalının normalinin çok üstünde tutmuş, doymamış konu): en güçlü kanıt.
+   b) Referans kanalların normalinin üstünde tutmuş bir videosu.
+   c) Bu kanalın kendi tutan videosu (etkileşimli izlenme ve kat skoruyla).
+   Rakam uydurma; listede olmayan video ya da izlenme yazma.
+3. DOYGUNLUK: YouTube'da 100 binden fazla izlenmiş konuyu önerme; o konu doymuştur. Uygulama her öneriyi YouTube'da
+   arayıp kontrol edecek ve doymuş olanları eleyecek; bu yüzden "arama" alanına konuyu YouTube'da bulduracak 2-5
+   kelimelik Türkçe arama yaz (kişi/olay adı + ana kelime).
+4. REFERANS KANALLAR: Bentropi, Baso gibi referans kanallar bir konuyu yaptıysa aynı açıyla önerme. Yaptıkları üzerinden
+   2 yıldan fazla geçtiyse ya da açı belirgin şekilde farklıysa önerebilirsin; bunu "kanit" alanında tarihiyle yaz.
+5. KANALIN KENDİSİ: Kanalın zaten yaptığı konuyu önerme.
+6. GERİ BİLDİRİM: Kaldırılan ve beğenilmeyen önerileri ve nedenlerini oku; onlara benzeyen hiçbir şey önerme.
+   Beğenilen ve kaydedilenler, aradığı türün örnekleridir.
+7. KILAVUZ: Uzun video kılavuzundaki "Kanal merceği" ve "Konu seçimi" ölçütlerinden geçmeyeni önerme
+   (tanıdık başlangıç + tahmin edilmesi zor cevap; masa başından araştırılabilir; mevcut görsellerle anlatılabilir).
+8. SOMUTLUK: Belli bir kişi, olay, şirket ya da yer etrafında kurulan, tek cümlede anlatılabilen bir hikâye öner."""
+
+
+def _search_queries(provider: str, n: int = 6) -> list[str]:
+    """Fırsat avı için YouTube aramaları: profildeki listeden, yoksa yapay zekâdan."""
+    p = db.get_profile()
+    own = [x.strip() for x in re.split(r"[,\n]", p.get("firsat_aramalari", "")) if x.strip()]
+    if own:
+        return own[:8]
+    if not p.get("nis", "").strip():
+        return []
+    r = llm.ask(provider, "Kısa ve net cevap ver. Sadece JSON.",
+                f"""Bu YouTube kanalının nişi:\n{p['nis']}\n\nBu nişte YouTube'da (Türkçe) fırsat videoları bulmak için
+{n} farklı arama ifadesi yaz. Her biri 2-4 kelime, nişin farklı bir köşesini tarasın, genel kelime değil
+(ör. "ünlü dolandırıcı hikayesi" gibi). Yanıt: ```json ["...", "..."]```""", search=False)
+    qs = _parse_json_list(r["text"]) or []
+    return [str(q) for q in qs if isinstance(q, str)][:n]
+
+
 def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "karışık",
                    extra: str = "", search: bool | None = None) -> dict:
+    from . import research, youtube
+    from .config import DEMO
+
     provider = _provider(provider, "topics_provider")
     if _long_only() and fmt in ("", "karışık"):
         fmt = "sadece uzun video"
-    system = f"""Sen bu YouTube kanalının konu editörüsün. Görevin, kanalın kendi verilerine ve sahibinin zevkine
-dayanarak YAPILABİLİR, güçlü ve özgün konu önermek. Genel geçer, aşınmış, herkesin yaptığı konuları önerme.
-Her öneri için neden tutacağını kanalın gerçek verisinden (benzer videosu, kat skoru, izlenme oranı) ya da
-dışarıdaki somut bir kanıttan (başka kanalda tutmuş benzer video, gündem) göster. Kanalın zaten yaptığı bir
-konuyu önerme; aynı konuyu yeni bir açıdan öneriyorsan bunu açıkça belirt. Uydurma rakam ya da kaynak yazma.
+    notes = []
+    research_text = ""
+    gem_items = []
+    can_research = not DEMO and youtube.is_connected()
+    if can_research:
+        try:
+            missing = [c["query"] for c in research.refresh_ref_channels() if c.get("error")]
+            if missing:
+                notes.append("Bulunamayan referans kanal: " + ", ".join(missing)
+                             + ". Konu önerisi sayfasında @kullanıcıadı ya da kanal linkiyle düzelt.")
+            research_text = research.ref_summary()
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"Referans kanallar okunamadı: {e}")
+        try:
+            gem_items = research.gems(_search_queries(provider))
+            research_text += "\n\n" + research.gems_text(gem_items)
+        except Exception as e:  # noqa: BLE001
+            notes.append(f"Fırsat araması yapılamadı: {e}")
+    if not db.get_profile().get("nis", "").strip():
+        notes.append("Kanal profili'nde 'Kanalın nişi' boş; öneriler nişe oturmayabilir.")
 
-Hook'ları Uğur'un kurallarına göre yaz (Shorts: karakteri gösteren iddialı tek cümle; uzun video: açılış kalıbı).
-Konuyu Shorts ve uzun video kurallarındaki "Konu seçimi" ölçütlerinden geçir; geçemeyeni önerme.
+    system = f"""Sen Uğur'un YouTube kanalının konu editörüsün. İşin, nişin içinde kalan, kanıtı olan ve henüz
+doymamış UZUN VİDEO konuları bulmak. Kötü konu önermektense az konu öner.
+
+{TOPIC_RULES}
+
+Hook'u Uğur'un kurallarına göre yaz (uzun video açılış kalıbı). Uydurma rakam ya da kaynak yazma.
 {CHAT_TONE}
 
 {_voice()}
 
 {TOOL_NOTE}"""
-    user = f"""KANAL SAHİBİNİN PROFİLİ:
+    want = count + 6  # bir kısmı doygunluk kontrolünde elenecek
+    user = f"""KANAL SAHİBİNİN PROFİLİ (niş tanımı burada):
 {_profile_text()}
 
-GEÇMİŞ GERİ BİLDİRİMLER:
+GERİ BİLDİRİMLER:
 {_feedback_text()}
+
+{research_text.strip() or "(YouTube araştırması yapılamadı: referans kanal ve fırsat listesi yok.)"}
 
 KANAL VERİLERİ:
 {stats.channel_summary()}
 
-İSTEK: {count} konu öner. Format: {fmt}.
+İSTEK: {want} konu öner. Format: {fmt}. Kurallara uymayan konu yazmaktansa daha az yaz.
 {('Ek istek: ' + extra) if extra else ''}
 
 Yanıtını SADECE aşağıdaki biçimde bir JSON listesi olarak ver (```json bloğu içinde):
-[{{"baslik": "konunun kısa adı", "format": "Shorts" ya da "Uzun",
-  "hook": "kanalın tarzında ilk cümle",
-  "neden": "neden tutar: dayandığı veri ya da kanıt, somut",
-  "kanit": "varsa benzer video/kanal ve izlenmesi, yoksa boş",
-  "risk": "zayıf yanı ya da dikkat edilecek şey"}}]"""
+[{{"baslik": "konunun kısa adı", "format": "Uzun",
+  "hook": "kanalın tarzında açılış cümlesi",
+  "neden": "nişe nasıl oturuyor ve neden tutar, somut",
+  "kanit": "dayandığı video/kanal, izlenmesi, normalinin kaç katı, tarihi",
+  "risk": "zayıf yanı ya da dikkat edilecek şey",
+  "arama": "YouTube'da bu konuyu bulduracak 2-5 kelimelik Türkçe arama"}}]"""
     r = llm.ask(provider, system, user, search=search)
-    items = _parse_json_list(r["text"])
+    items = _parse_json_list(r["text"]) or []
+
+    # YouTube'da doygunluk kontrolü: 100 binden fazla izlenmiş konuları ele
+    kept, dropped = [], []
+    for it in items:
+        yt = None
+        if can_research and it.get("arama"):
+            try:
+                yt = research.check_saturation(str(it["arama"]))
+            except Exception as e:  # noqa: BLE001
+                if "quota" in str(e).lower():
+                    notes.append("YouTube günlük arama kotası doldu; kalan öneriler kontrol edilmeden gösterildi.")
+                    can_research = False
+        if yt and yt["saturated"]:
+            dropped.append(f"{it.get('baslik', '')} ({research._k(yt['max_views'])})")
+            continue
+        it["_yt"] = yt
+        kept.append(it)
+    kept.sort(key=lambda it: 0 if (it["_yt"] or {}).get("gem") else 1)  # fırsat kanıtı olanlar önce
+    kept = kept[:count]
+    if dropped:
+        notes.append(f"YouTube'da {research._k(research.settings()['max_views'])} izlenmeyi geçtiği için elenen: "
+                     + "; ".join(dropped))
+
     batch = uuid.uuid4().hex[:8]
-    saved = []
-    if items:
-        with db.tx() as c:
-            for it in items:
-                cur = c.execute(
-                    "INSERT INTO topics(batch_id, created_at, provider, title, format, hook, reason, extra) "
-                    "VALUES (?,?,?,?,?,?,?,?)",
-                    (batch, db.now_iso(), r["model"], it.get("baslik", ""), it.get("format", ""),
-                     it.get("hook", ""), it.get("neden", ""),
-                     json.dumps({"kanit": it.get("kanit", ""), "risk": it.get("risk", "")}, ensure_ascii=False)))
-                saved.append(cur.lastrowid)
-    return {"batch": batch, "items": list_topics(batch=batch) if saved else [],
-            "raw": None if items else r["text"], "model": r["model"]}
+    with db.tx() as c:
+        for it in kept:
+            c.execute(
+                "INSERT INTO topics(batch_id, created_at, provider, title, format, hook, reason, extra, status) "
+                "VALUES (?,?,?,?,?,?,?,?, '')",
+                (batch, db.now_iso(), r["model"], it.get("baslik", ""), it.get("format", "Uzun"),
+                 it.get("hook", ""), it.get("neden", ""),
+                 json.dumps({"kanit": it.get("kanit", ""), "risk": it.get("risk", ""), "arama": it.get("arama", ""),
+                             "youtube": it.get("_yt")}, ensure_ascii=False)))
+    return {"batch": batch, "items": list_topics(batch=batch) if kept else [],
+            "raw": None if items else r["text"], "model": r["model"], "notes": notes}
 
 
-def list_topics(batch: str | None = None, limit: int = 200) -> list[dict]:
+def list_topics(batch: str | None = None, status: str = "", limit: int = 200) -> list[dict]:
     if batch:
         rs = db.rows("SELECT * FROM topics WHERE batch_id=? ORDER BY id", (batch,))
     else:
-        rs = db.rows("SELECT * FROM topics ORDER BY id DESC LIMIT ?", (limit,))
+        rs = db.rows("SELECT * FROM topics WHERE COALESCE(status,'')=? ORDER BY id DESC LIMIT ?", (status, limit))
     for r in rs:
         r.update(json.loads(r.pop("extra") or "{}"))
     return rs
 
 
-def vote_topic(topic_id: int, vote: int, note: str = "") -> None:
-    with db.tx() as c:
-        c.execute("UPDATE topics SET vote=?, note=? WHERE id=?", (vote, note, topic_id))
+def vote_topic(topic_id: int, vote: int | None = None, note: str | None = None, status: str | None = None) -> None:
+    sets, vals = [], []
+    for col, val in (("vote", vote), ("note", note), ("status", status)):
+        if val is not None:
+            sets.append(f"{col}=?")
+            vals.append(val)
+    if sets:
+        with db.tx() as c:
+            c.execute(f"UPDATE topics SET {', '.join(sets)} WHERE id=?", (*vals, topic_id))
 
 
 def check_topic(topic: str, provider: str | None = None) -> dict:
     """Bir konu fikrini kanalın geçmişine ve kurallara göre değerlendirir."""
     provider = _provider(provider, "topics_provider")
-    if _long_only() and fmt in ("", "karışık"):
-        fmt = "sadece uzun video"
     system = f"""Sen bu YouTube kanalının konu editörüsün. Bir konu fikrini dürüstçe değerlendir:
 Yap / Açıyı değiştir / Ele kararı ver, gerekçesini somut söyle. Zayıfsa daha güçlü bir açı öner.
 Kanal bu konuyu ya da çok benzerini daha önce yaptı mı, başlık listesine bakarak söyle.

@@ -233,9 +233,12 @@ async function loadReports() {
 /* ---------------------------------------------------------------- konular */
 $("#t-btn").addEventListener("click", async () => {
   const p = $("#t-prov").value;
-  const r = await busy(`${PROV[p]} konu arıyor…`, () => api("/api/topics/suggest", { method: "POST", body: {
+  const r = await busy(`${PROV[p]} ve YouTube araştırması: konu aranıyor (birkaç dakika sürebilir)…`, () => api("/api/topics/suggest", { method: "POST", body: {
     provider: p, count: +$("#t-count").value, format: $("#t-format").value, extra: $("#t-extra").value, search: $("#t-search").checked } }));
   if (r.raw) { $("#c-result").innerHTML = md(r.raw); toast("Yanıt liste biçiminde gelmedi; sağdaki kutuda gösterildi."); }
+  $("#t-notes").innerHTML = (r.notes || []).map((n) => `<div>• ${esc(n)}</div>`).join("");
+  $("#t-notes").hidden = !(r.notes || []).length;
+  topicView = ""; $$("#t-view button").forEach((x) => x.classList.toggle("active", x.dataset.s === ""));
   loadTopics();
 });
 $("#c-btn").addEventListener("click", async () => {
@@ -244,37 +247,81 @@ $("#c-btn").addEventListener("click", async () => {
   const r = await busy(`${PROV[p]} konuyu değerlendiriyor…`, () => api("/api/topics/check", { method: "POST", body: { topic, provider: p } }));
   $("#c-result").innerHTML = `<div class="meta mt">${esc(r.model)}</div>` + md(r.text);
 });
+
+/* Referans kanallar */
+function loadRefChannels(r) {
+  const s = STATE.settings || {};
+  $("#rc-list").value = s.reference_channels || ""; $("#rc-max").value = s.topic_max_views || 100000; $("#rc-ratio").value = s.gem_min_ratio || 5;
+  if (!r) return;
+  $("#rc-status").innerHTML = r.error ? `<span class="down">${esc(r.error)}</span>` : r.channels.map((c) => c.error
+    ? `<div>⚠ <b>${esc(c.query)}</b>: ${esc(c.error)}. @kullanıcıadı ya da kanal linkiyle dene.</div>`
+    : `<div>✅ <b>${esc(c.query)}</b> → ${esc(c.title)} ${c.handle ? `(${esc(c.handle)})` : ""} · ${compact(c.subs)} abone · ${compact(c.video_count)} video</div>`).join("");
+}
+$("#rc-check").addEventListener("click", async () => {
+  STATE.settings = await api("/api/settings", { method: "POST", body: {
+    reference_channels: $("#rc-list").value, topic_max_views: +$("#rc-max").value || 100000, gem_min_ratio: +$("#rc-ratio").value || 5 } });
+  const r = await busy("Referans kanallar YouTube'da aranıyor…", () => api("/api/research/channels?refresh=true"));
+  loadRefChannels(r);
+});
+
+let topicView = "";
+$$("#t-view button").forEach((b) => b.addEventListener("click", () => {
+  $$("#t-view button").forEach((x) => x.classList.toggle("active", x === b)); topicView = b.dataset.s; loadTopics();
+}));
+const ytLink = (v) => `<a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a>`;
+function ytEvidence(y) {
+  if (!y) return "";
+  const parts = [];
+  if (y.gem) parts.push(`<div class="up"><b>Fırsat:</b> ${ytLink(y.gem)} · ${esc(y.gem.channel)} · ${compact(y.gem.views)} izlenme, kanal ortalaması ${compact(y.gem.channel_avg)} → <b>${fmt(y.gem.ratio, 1)}x</b></div>`);
+  if (y.top?.length) parts.push(`<div class="muted"><b>YouTube'da en çok izlenen</b> ("${esc(y.query)}"): ` + y.top.map((v) => `${ytLink(v)} (${esc(v.channel)}, ${compact(v.views)})`).join(" · ") + `</div>`);
+  else parts.push(`<div class="muted"><b>YouTube:</b> "${esc(y.query)}" aramasında uzun video yok, konu boş.</div>`);
+  return parts.join("");
+}
 async function loadTopics() {
-  const ts = await api("/api/topics");
+  loadRefChannels();
+  const ts = await api(`/api/topics?status=${topicView}`);
   let html = "", lastBatch = null;
   for (const t of ts) {
-    if (t.batch_id !== lastBatch) { html += `<div class="batch-h">${new Date(t.created_at).toLocaleString("tr-TR")} · ${esc(t.provider)}</div>`; lastBatch = t.batch_id; }
+    if (!topicView && t.batch_id !== lastBatch) { html += `<div class="batch-h">${new Date(t.created_at).toLocaleString("tr-TR")} · ${esc(t.provider)}</div>`; lastBatch = t.batch_id; }
+    const stBtns = topicView === "saved" ? `<button class="small st" data-st="">Kayıttan çıkar</button>`
+      : topicView === "removed" ? `<button class="small st" data-st="">Geri al</button>`
+      : `<button class="small st" data-st="saved">⭐ Sonrası için kaydet</button><button class="small st ghost danger" data-st="removed">Kaldır, bir daha önerme</button>`;
     html += `<div class="card topic" data-id="${t.id}">
-      <div class="t">${esc(t.title)} <span class="pill ${/shorts/i.test(t.format) ? "short" : "long"}">${esc(t.format)}</span></div>
+      <div class="t">${esc(t.title)}</div>
       <div class="actions">
-        <div class="row gap"><button class="icon ${t.vote > 0 ? "on" : ""}" data-v="1">👍</button><button class="icon ${t.vote < 0 ? "off" : ""}" data-v="-1">👎</button></div>
-        <input class="note" placeholder="Not / neden (isteğe bağlı)" value="${esc(t.note || "")}">
+        <div class="row gap"><button class="icon ${t.vote > 0 ? "on" : ""}" data-v="1" title="Beğendim">👍</button><button class="icon ${t.vote < 0 ? "off" : ""}" data-v="-1" title="Beğenmedim">👎</button></div>
+        <div class="row gap nowrap"><input class="note" placeholder="Yorumun (neden beğendin / beğenmedin)" value="${esc(t.note || "")}"><button class="small send">Gönder</button></div>
+        <div class="row gap">${stBtns}</div>
         <button class="small to-script">Senaryoya dönüştür</button>
       </div>
       ${t.hook ? `<div class="hook">“${esc(t.hook)}”</div>` : ""}
       <div><b>Neden:</b> ${esc(t.reason)}</div>
       ${t.kanit ? `<div class="muted"><b>Kanıt:</b> ${esc(t.kanit)}</div>` : ""}
+      ${ytEvidence(t.youtube)}
       ${t.risk ? `<div class="muted"><b>Risk:</b> ${esc(t.risk)}</div>` : ""}
     </div>`;
   }
-  $("#topic-list").innerHTML = html || `<p class="muted">Henüz öneri yok.</p>`;
+  const empty = { "": "Henüz öneri yok.", saved: "Kaydedilen konu yok.", removed: "Kaldırılan konu yok." }[topicView];
+  $("#topic-list").innerHTML = html || `<p class="muted">${empty}</p>`;
   $$("#topic-list .topic").forEach((el) => {
     const id = el.dataset.id, t = ts.find((x) => String(x.id) === id);
-    const send = async (vote) => { await api(`/api/topics/${id}/vote`, { method: "POST", body: { vote, note: $(".note", el).value } }); };
+    const post = (body) => api(`/api/topics/${id}/vote`, { method: "POST", body });
     $$("button[data-v]", el).forEach((b) => b.addEventListener("click", async () => {
       const v = +b.dataset.v; const cur = b.classList.contains("on") || b.classList.contains("off");
-      await send(cur ? 0 : v);
+      await post({ vote: cur ? 0 : v, note: $(".note", el).value });
       $$("button[data-v]", el).forEach((x) => x.classList.remove("on", "off"));
       if (!cur) b.classList.add(v > 0 ? "on" : "off");
     }));
-    $(".note", el).addEventListener("change", () => {
-      const v = $("button.on", el) ? 1 : $("button.off", el) ? -1 : 0; send(v);
+    $(".send", el).addEventListener("click", async () => {
+      await post({ note: $(".note", el).value }); toast("Yorum kaydedildi; bir sonraki öneride dikkate alınacak.", true);
     });
+    $(".note", el).addEventListener("keydown", (e) => { if (e.key === "Enter") $(".send", el).click(); });
+    $$(".st", el).forEach((b) => b.addEventListener("click", async () => {
+      const st = b.dataset.st;
+      await post({ status: st, note: $(".note", el).value, ...(st === "removed" ? { vote: -1 } : {}) });
+      el.remove();
+      toast(st === "saved" ? "Kaydedildi: Kaydedilenler sekmesinde." : st === "removed" ? "Kaldırıldı; bu konu ve benzerleri bir daha önerilmeyecek." : "Geri alındı.", true);
+    }));
     $(".to-script", el).addEventListener("click", () => {
       $("#s-title").value = t.title;
       $("#s-format").value = /shorts/i.test(t.format) ? "short" : "long";

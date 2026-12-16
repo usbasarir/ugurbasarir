@@ -55,6 +55,10 @@ DEFAULTS: dict = {
     "currency": "TRY",
     # Kapalıyken panel, rapor ve öneriler sadece uzun videolara bakar
     "show_shorts": False,
+    # Konu önerisi: referans kanallar ve fırsat ölçütleri
+    "reference_channels": "Bentropi, Baso",
+    "topic_max_views": 100000,   # YouTube'da bundan fazla izlenmiş konu önerilmez
+    "gem_min_ratio": 5,          # fırsat videosu: kanalının ortalamasının en az bu katı
 }
 
 # Ortam değişkenleri (.env ya da terminal) dosyadaki boş değerlerin yerine geçer.

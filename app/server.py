@@ -195,14 +195,25 @@ def suggest(body: dict = Body(...)):
 
 
 @app.get("/api/topics")
-def topics():
-    return ai.list_topics()
+def topics(status: str = ""):
+    return ai.list_topics(status=status)
 
 
 @app.post("/api/topics/{tid}/vote")
 def vote(tid: int, body: dict = Body(...)):
-    ai.vote_topic(tid, int(body.get("vote", 0)), body.get("note", ""))
+    ai.vote_topic(tid, int(body["vote"]) if "vote" in body else None, body.get("note"), body.get("status"))
     return {"ok": True}
+
+
+@app.get("/api/research/channels")
+def research_channels(refresh: bool = False):
+    from . import research
+    if DEMO or not youtube.is_connected():
+        return {"channels": [], "error": "YouTube bağlı değil."}
+    try:
+        return {"channels": research.refresh_ref_channels(force=refresh)}
+    except Exception as e:  # noqa: BLE001
+        return {"channels": [], "error": str(e)}
 
 
 @app.post("/api/topics/check")
