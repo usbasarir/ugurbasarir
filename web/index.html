@@ -149,7 +149,8 @@
       <h3>1. YouTube kanalı</h3>
       <div id="yt-status" class="mb"></div>
       <details id="cs-box"><summary>Google OAuth dosyasını ekle (client_secret.json)</summary>
-        <p class="muted small">README'deki adımlarla Google Cloud'da “Masaüstü uygulaması” türünde bir OAuth istemcisi oluşturup indirdiğin JSON dosyasının içeriğini buraya yapıştır.</p>
+        <p class="muted small">Google Cloud'da “Desktop app” türünde oluşturup indirdiğin <code>client_secret_….json</code> dosyasını seç ya da içeriğini aşağıya yapıştırıp Kaydet'e bas.</p>
+        <input type="file" id="cs-file" accept=".json,application/json" class="mb">
         <textarea id="cs-json" rows="5" placeholder='{"installed": {...}}'></textarea>
         <button id="cs-save">Kaydet</button>
       </details>

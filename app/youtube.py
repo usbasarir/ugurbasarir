@@ -52,6 +52,7 @@ def auth_status() -> dict:
         "connected": is_connected(),
         "running": _auth_state["running"],
         "error": _auth_state["error"],
+        "url": _auth_state.get("url") if _auth_state["running"] else None,
     }
 
 
@@ -64,9 +65,16 @@ def start_auth() -> dict:
 
     def run():
         from google_auth_oauthlib.flow import InstalledAppFlow
-        _auth_state.update(running=True, error=None)
+        _auth_state.update(running=True, error=None, url=None)
         try:
             flow = InstalledAppFlow.from_client_secrets_file(str(CLIENT_SECRET_FILE), SCOPES)
+            orig = flow.authorization_url
+
+            def remember_url(**kw):
+                url, state = orig(**kw)
+                _auth_state["url"] = url
+                return url, state
+            flow.authorization_url = remember_url
             creds = flow.run_local_server(
                 port=0, open_browser=True, prompt="consent",
                 authorization_prompt_message="",

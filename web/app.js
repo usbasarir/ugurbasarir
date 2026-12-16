@@ -24,6 +24,7 @@ function toast(msg, ok = false) {
   const t = $("#toast"); t.textContent = msg; t.className = ok ? "ok" : ""; t.hidden = false;
   clearTimeout(t._h); t._h = setTimeout(() => (t.hidden = true), ok ? 3000 : 8000);
 }
+window.addEventListener("unhandledrejection", (e) => toast(e.reason?.message || String(e.reason)));
 async function busy(text, fn) {
   $("#busy-text").textContent = text; $("#busy").hidden = false;
   try { return await fn(); } catch (e) { toast(e.message); throw e; } finally { $("#busy").hidden = true; }
@@ -414,6 +415,7 @@ async function loadSettings() {
     y.connected ? `✅ Bağlı: <b>${esc(STATE.status.channel?.title || "kanal")}</b> · ${nf.format(STATE.status.video_count)} video`
     : y.running ? "⏳ Tarayıcıda Google izin ekranı açıldı, onay bekleniyor…"
     : y.has_client_secret ? "OAuth dosyası hazır. “YouTube'u bağla”ya bas." : "Önce OAuth dosyasını ekle (aşağıda).";
+  if (y.running && y.url) $("#yt-status").innerHTML += `<div class="small mt">Tarayıcı açılmadıysa <a href="${esc(y.url)}" target="_blank" rel="noopener">buraya tıkla</a>.</div>`;
   if (y.error) $("#yt-status").innerHTML += `<div class="down small">${esc(y.error)}</div>`;
   $("#cs-box").open = !y.has_client_secret && !STATE.status?.demo;
   renderConn(await api("/api/cli"));
@@ -454,10 +456,14 @@ $("#m-list").addEventListener("click", async () => {
     catch (e) { toast(`${PROV[p]}: ${e.message}`); }
   }
 });
-$("#cs-save").addEventListener("click", async () => {
-  await api("/api/settings/client-secret", { method: "POST", body: { json: $("#cs-json").value } });
-  $("#cs-json").value = ""; await loadStatus(); loadSettings(); toast("OAuth dosyası kaydedildi", true);
-});
+async function saveClientSecret(text) {
+  if (!text.trim()) return toast("Kutu boş. client_secret dosyasını seç ya da içeriğini yapıştır.");
+  await api("/api/settings/client-secret", { method: "POST", body: { json: text.trim() } });
+  $("#cs-json").value = ""; $("#cs-file").value = ""; await loadStatus(); loadSettings();
+  toast("OAuth dosyası kaydedildi. Şimdi “YouTube'u bağla”ya bas.", true);
+}
+$("#cs-save").addEventListener("click", () => saveClientSecret($("#cs-json").value));
+$("#cs-file").addEventListener("change", async (e) => { const f = e.target.files[0]; if (f) saveClientSecret(await f.text()); });
 $("#yt-connect").addEventListener("click", async () => {
   await api("/api/youtube/connect", { method: "POST" }); await loadStatus(); loadSettings();
   const poll = setInterval(async () => { await loadStatus(); loadSettings();
