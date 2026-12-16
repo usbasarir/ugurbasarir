@@ -189,6 +189,23 @@ def search(query: str, max_results: int = 20, lang: str = "tr") -> list[dict]:
     return res
 
 
+def pmap(fn, items, workers: int = 8) -> list:
+    """fn'i öğelere aynı anda uygular (YouTube istekleri sırayla beklemesin); sıra korunur."""
+    items = list(items)
+    if len(items) <= 1:
+        return [fn(x) for x in items]
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=min(workers, len(items))) as ex:
+        return list(ex.map(fn, items))
+
+
+def _try_search(q: str, lang: str = "tr"):
+    try:
+        return search(q, lang=lang)
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _own_channel_id() -> str | None:
     r = db.one("SELECT id FROM channel")
     return r["id"] if r else None
@@ -199,10 +216,9 @@ def gems(queries: list[str]) -> list[dict]:
     cfg = settings()
     own = _own_channel_id()
     seen, out = set(), []
-    for q in queries[:8]:
-        try:
-            rs = search(q)
-        except Exception:  # noqa: BLE001
+    qs = queries[:8]
+    for q, rs in zip(qs, pmap(_try_search, qs)):
+        if rs is None:
             continue
         for v in rs:
             if v["id"] in seen or not v["long"] or v["channel_id"] == own:
@@ -220,10 +236,9 @@ def foreign_gems(queries: list[str]) -> list[dict]:
     """İngilizce YouTube'da çok tutmuş uzun videolar: Türkçede yapılmadıysa en iyi fırsat bunlar."""
     cfg = settings()
     seen, out = set(), []
-    for q in queries[:5]:
-        try:
-            rs = search(q, lang="en")
-        except Exception:  # noqa: BLE001
+    qs = queries[:5]
+    for q, rs in zip(qs, pmap(lambda q: _try_search(q, "en"), qs)):
+        if rs is None:
             continue
         for v in rs:
             if v["id"] in seen or not v["long"] or is_turkish(v):

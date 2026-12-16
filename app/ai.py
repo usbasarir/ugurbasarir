@@ -168,6 +168,16 @@ def _search_queries(provider: str, n: int = 6) -> dict:
     nis = p.get("nis", "").strip()
     if not nis and not own:
         return {"tr": [], "en": []}
+    import hashlib
+    key = "search_queries:" + hashlib.sha1((nis + "|" + ",".join(own)).encode()).hexdigest()[:12]
+    cached = db.get_meta(key)
+    if cached:
+        try:
+            c = json.loads(cached)
+            if c.get("en"):
+                return c
+        except (ValueError, AttributeError):
+            pass
     r = llm.ask(provider, "Kısa ve net cevap ver. Sadece JSON.",
                 f"""Bu YouTube kanalının nişi:\n{nis or ', '.join(own)}\n
 Bu nişte fırsat videoları bulmak için YouTube arama ifadeleri yaz:
@@ -180,7 +190,10 @@ Yanıt: ```json {{"tr": ["..."], "en": ["..."]}}```""", search=False)
     if not isinstance(data, dict):
         data = {"tr": data if isinstance(data, list) else [], "en": []}
     clean = lambda xs: [str(q) for q in (xs or []) if isinstance(q, str) and q.strip()]
-    return {"tr": own[:8] or clean(data.get("tr"))[:n], "en": clean(data.get("en"))[:5]}
+    out = {"tr": own[:8] or clean(data.get("tr"))[:n], "en": clean(data.get("en"))[:5]}
+    if out["tr"] or out["en"]:
+        db.set_meta(key, json.dumps(out, ensure_ascii=False))
+    return out
 
 
 def _parse_json_obj(text: str):
@@ -235,7 +248,7 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
 {load_prompt('uzun-form-senaryo')}
 
 {TOOL_NOTE}"""
-    want = max(count + 6, 12)  # bir kısmı derinlik ve doygunluk kontrolünde elenecek
+    want = count + max(3, (count + 1) // 2)  # bir kısmı derinlik ve doygunluk kontrolünde elenecek
     user = f"""KANAL SAHİBİNİN PROFİLİ:
 {_profile_text()}
 
@@ -280,7 +293,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
     items = (data.get("konular") if isinstance(data, dict) else data) or []
     summary = data.get("ozet", "") if isinstance(data, dict) else ""
 
-    kept, dropped, shallow = [], [], []
+    cands = []
     for it in items:
         if not isinstance(it, dict):
             continue
@@ -292,19 +305,26 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
         except (TypeError, ValueError):
             depth = 0
         if depth and depth < min_depth:
-            shallow.append(f"{it.get('baslik', '')} (~{depth:.0f} dk)")
             continue
-        yt = None
-        if can_research and it.get("arama"):
-            try:
-                yt = research.check_saturation(str(it["arama"]))
-            except Exception as e:  # noqa: BLE001
-                if "quota" in str(e).lower():
-                    notes.append("YouTube günlük arama kotası doldu; kalan öneriler kontrol edilmeden gösterildi.")
-                    can_research = False
+        cands.append(it)
+
+    def safe(fn, arg):
+        try:
+            return fn(arg)
+        except Exception as e:  # noqa: BLE001
+            if "quota" in str(e).lower():
+                quota_hit.append(True)
+            return None
+    quota_hit: list = []
+    # Türkçe doygunluk kontrolü: bütün adaylar için aynı anda
+    if can_research:
+        sats = research.pmap(lambda it: safe(research.check_saturation, str(it["arama"])) if it.get("arama") else None,
+                             cands)
+    else:
+        sats = [None] * len(cands)
+    kept = []
+    for it, yt in zip(cands, sats):
         if yt and yt["saturated"]:
-            b = yt["blocker"]
-            dropped.append(f"{it.get('baslik', '')} ({b['channel']}, {research._k(b['views'])}, {b['published'][:4]})")
             continue
         it["_yt"] = yt
         kept.append(it)
@@ -317,22 +337,22 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
         return (not str(it.get("karar", "")).lower().startswith("yap"), -p)
     kept.sort(key=rank)
     kept = kept[:count]
-    for it in kept:  # yabancıdaki karşılığı: sadece gösterilecek konular için (kota)
-        q_en = str(it.get("arama_en") or it.get("arama") or "").strip()
-        if can_research and q_en:
-            try:
-                f = research.foreign_check(q_en)
-                y = it.get("_yt") or {"query": it.get("arama", ""), "top": [], "foreign": [], "gem": None,
-                                      "saturated": False, "blocker": None, "old_big": None, "max_views": 0}
-                seen = {v["id"] for v in y["foreign"]}
-                y["foreign"] = sorted(y["foreign"] + [v for v in f if v["id"] not in seen],
-                                      key=lambda v: v["views"], reverse=True)[:3]
-                y["query_en"] = q_en
-                it["_yt"] = y
-            except Exception as e:  # noqa: BLE001
-                if "quota" in str(e).lower():
-                    notes.append("YouTube günlük arama kotası doldu; yabancı kontrolü yarım kaldı.")
-                    can_research = False
+    # yabancıdaki karşılığı: sadece gösterilecek konular için (kota), aynı anda
+    if can_research and not quota_hit:
+        qs = [str(it.get("arama_en") or it.get("arama") or "").strip() for it in kept]
+        fs = research.pmap(lambda q: safe(research.foreign_check, q) if q else None, qs)
+        for it, q_en, f in zip(kept, qs, fs):
+            if not f:
+                continue
+            y = it.get("_yt") or {"query": it.get("arama", ""), "top": [], "foreign": [], "gem": None,
+                                  "saturated": False, "blocker": None, "old_big": None, "max_views": 0}
+            seen = {v["id"] for v in y["foreign"]}
+            y["foreign"] = sorted(y["foreign"] + [v for v in f if v["id"] not in seen],
+                                  key=lambda v: v["views"], reverse=True)[:3]
+            y["query_en"] = q_en
+            it["_yt"] = y
+    if quota_hit:
+        notes.append("YouTube günlük arama kotası doldu; bazı öneriler YouTube'da kontrol edilemedi.")
 
     batch = uuid.uuid4().hex[:8]
     with db.tx() as c:
