@@ -96,7 +96,7 @@ def hourly(hours: int = 72) -> list[dict]:
 
 def videos(limit: int = 500, sort: str = "published", ctype: str | None = None) -> list[dict]:
     vs = db.rows(
-        """SELECT v.id, v.title, v.published_at, v.duration_sec, v.content_type, v.thumbnail,
+        """SELECT v.id, v.title, v.published_at, v.privacy, v.duration_sec, v.content_type, v.thumbnail,
                   v.views AS public_views, v.likes, v.comments,
                   s.views AS a_views, s.engaged_views, s.minutes_watched, s.avg_view_duration,
                   s.avg_view_pct, s.shares, s.subs_gained, s.revenue

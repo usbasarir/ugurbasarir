@@ -143,6 +143,22 @@ PUAN VE DERİNLİK
   ihanet, yakalanma ya da kaçış). Derinliği bununla kanıtla."""
 
 
+def _recent_examples(n: int = 10) -> str:
+    """Kanalın yayındaki son uzun videoları: konu önerisinde örnek alınacak çizgi."""
+    now = db.now_iso()
+    vs = [v for v in stats.videos(ctype="long")
+          if (v.get("privacy") or "public") == "public" and v["published_at"] <= now][:n]
+    if not vs:
+        return ""
+    lines = [f"- {v['title']} | {v['published_at'][:10]} | {'~' if v['ev_estimated'] else ''}{v['ev']:,.0f} etkileşimli izlenme"
+             .replace(",", ".") + (f" | kanal normalinin {v['outlier']}x" if v.get("outlier") else "") for v in vs]
+    return ("KANALIN YAYINDAKİ SON UZUN VİDEOLARI (yeniden eskiye) — ÖRNEK AL:\n"
+            "Kanal artık bu çizgide. Önereceğin her konu bu videolarla aynı ailede olmalı: aynı tür karakter, aynı tür "
+            "büyük güç, aynı tür cüretli ya da zekice yöntem, aynı ton. Daha eski ve farklı türdeki videolar örnek "
+            "değildir. Bu videoların konularını ve çok benzerlerini tekrar önerme; en çok tutanların neden tuttuğunu "
+            "\"neden izletir\" alanında kıyas olarak kullan.\n" + "\n".join(lines))
+
+
 def _search_queries(provider: str, n: int = 6) -> dict:
     """Fırsat avı için YouTube aramaları: {"tr": [...], "en": [...]}. Türkçeler profildeki listeden ya da yapay
     zekâdan; İngilizceler her zaman yapay zekâdan (nişin İngilizce YouTube'daki karşılığı)."""
@@ -224,6 +240,8 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
 
 GERİ BİLDİRİMLER (uygulamadaki 👍/👎, yorumlar, kaydedilen ve kaldırılan öneriler):
 {_feedback_text()}
+
+{_recent_examples()}
 
 {research_text.strip() or "(YouTube araştırması yapılamadı: referans kanal ve fırsat listesi yok.)"}
 
@@ -394,6 +412,8 @@ KANAL SAHİBİNİN PROFİLİ:
 
 GERİ BİLDİRİMLER:
 {_feedback_text()}
+
+{_recent_examples()}
 
 KANAL VERİLERİ:
 {stats.channel_summary()}

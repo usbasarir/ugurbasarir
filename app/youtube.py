@@ -193,7 +193,7 @@ def sync_videos() -> int:
 
     known = {r["id"]: r["content_type"] for r in db.rows("SELECT id, content_type FROM videos")}
     for i in range(0, len(ids), 50):
-        r = yt.videos().list(part="snippet,contentDetails,statistics,liveStreamingDetails",
+        r = yt.videos().list(part="snippet,contentDetails,statistics,liveStreamingDetails,status",
                              id=",".join(ids[i:i + 50])).execute()
         with db.tx() as con:
             for v in r.get("items", []):
@@ -201,11 +201,13 @@ def sync_videos() -> int:
                 views, likes, comments = (int(st.get(k, 0)) for k in ("viewCount", "likeCount", "commentCount"))
                 ctype = _classify(v, known.get(v["id"]))
                 con.execute(
-                    "INSERT OR REPLACE INTO videos VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    "INSERT OR REPLACE INTO videos(id, title, description, tags, published_at, duration_sec, "
+                    "content_type, thumbnail, views, likes, comments, updated_at, privacy) "
+                    "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (v["id"], sn["title"], sn.get("description", ""), ",".join(sn.get("tags", [])),
                      sn["publishedAt"], _duration_seconds(v["contentDetails"].get("duration", "")),
                      ctype, sn["thumbnails"].get("medium", {}).get("url", ""),
-                     views, likes, comments, db.now_iso()))
+                     views, likes, comments, db.now_iso(), v.get("status", {}).get("privacyStatus", "")))
                 con.execute("INSERT OR REPLACE INTO snapshots VALUES (?,?,?,?,?)",
                             (v["id"], ts, views, likes, comments))
     return len(ids)

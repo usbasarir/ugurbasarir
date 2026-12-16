@@ -100,6 +100,10 @@ def _migrate(c: sqlite3.Connection) -> None:
     if "status" not in cols:  # '' = öneri, 'saved' = sonrası için kaydedildi, 'removed' = kaldırıldı
         c.execute("ALTER TABLE topics ADD COLUMN status TEXT DEFAULT ''")
         c.commit()
+    vcols = {r[1] for r in c.execute("PRAGMA table_info(videos)")}
+    if "privacy" not in vcols:  # public / unlisted / private (boş: henüz bilinmiyor)
+        c.execute("ALTER TABLE videos ADD COLUMN privacy TEXT DEFAULT ''")
+        c.commit()
 
 
 @contextmanager

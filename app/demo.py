@@ -66,7 +66,7 @@ def seed() -> None:
             views = int(base * (1 - math.exp(-days / 6)))
             likes = int(views * rnd.uniform(0.02, 0.06))
             comments = int(views * rnd.uniform(0.001, 0.004))
-            c.execute("INSERT INTO videos VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO videos(id, title, description, tags, published_at, duration_sec, content_type, thumbnail, views, likes, comments, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                       (vid, title, "", "", pub.isoformat().replace("+00:00", "Z"), dur, ct, "",
                        views, likes, comments, db.now_iso()))
             pct = rnd.uniform(55, 95) if ct == "short" else rnd.uniform(22, 48)
