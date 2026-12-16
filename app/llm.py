@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import shutil
+import time
 import subprocess
 import uuid
 from pathlib import Path
@@ -49,7 +50,7 @@ def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
             try:
                 r = _ask_one(alt, system, prompt, search)
                 r["fallback_from"] = provider
-                r["model"] = f"{r['model']} (yedek: {PROVIDERS[provider]} limiti dolmuştu)"
+                r["model"] = f"{r['model']} (yedek: {PROVIDERS[provider]} meşguldü ya da limiti dolmuştu)"
                 return r
             except LimitError:
                 continue
@@ -141,12 +142,25 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
         raise LLMError("Gemini API anahtarı girilmemiş (Ayarlar). aistudio.google.com'dan ücretsiz alınır.")
     client = genai.Client(api_key=s["gemini_key"])
     try:
-        candidates = [s["gemini_model"]] if s["gemini_model"] else _gemini_pick(_gemini_models(client))[:4]
+        auto = _gemini_pick(_gemini_models(client))
     except errors.APIError as e:
-        raise LLMError(f"Gemini model listesi alınamadı: {e}")
-    last = None
+        if s["gemini_model"]:
+            auto = []
+        else:
+            raise LLMError(f"Gemini model listesi alınamadı: {e}")
+    # Seçili model önce; meşgulse farklı sürüm ve katmanlardan yedekler (aynı aile hep birlikte yoğun olabilir)
+    candidates, seen_fam = [], set()
+    for m in ([s["gemini_model"]] if s["gemini_model"] else []) + auto:
+        fam = (_version(m), "pro" if "pro" in m else ("lite" if "lite" in m else "flash"))
+        if m in candidates or fam in seen_fam:
+            continue
+        seen_fam.add(fam)
+        candidates.append(m)
+    candidates = candidates[:6]
+    last, busy = None, 0
     for model in candidates:
-        for use_search in ([True, False] if search else [False]):
+        use_search = bool(search)
+        for attempt in range(3):
             cfg = types.GenerateContentConfig(
                 system_instruction=system,
                 tools=[types.Tool(google_search=types.GoogleSearch())] if use_search else None)
@@ -154,13 +168,26 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
                 r = client.models.generate_content(model=model, contents=prompt, config=cfg)
                 if r.text:
                     return {"text": r.text, "provider": "gemini", "model": model}
+                break
             except errors.APIError as e:
                 last = e
-                if getattr(e, "code", None) in (401, 403) and "API key" in str(e):
+                code = getattr(e, "code", None)
+                if code in (401, 403) and "API key" in str(e):
                     raise LLMError("Gemini API anahtarı geçersiz.")
-                continue  # ücretsiz katman sınırı ya da model kapalıysa sıradakini dene
-    if last is not None and getattr(last, "code", None) == 429:
-        raise LimitError(f"Gemini kullanım sınırına takıldı: {last}")
+                if code in (500, 502, 503, 504) and attempt == 0:
+                    busy += 1
+                    time.sleep(3)  # yoğunluk genelde kısa sürer: bir kez bekleyip tekrar dene
+                    continue
+                if code == 400 and use_search:
+                    use_search = False  # bu model Google aramasını desteklemiyor
+                    continue
+                if code in (429, 500, 502, 503, 504):
+                    busy += 1
+                break  # sıradaki modele geç
+    if last is not None and getattr(last, "code", None) in (429, 500, 502, 503, 504):
+        # Limit ya da yoğunluk: iş (ayar açıksa) Claude / ChatGPT'ye devredilir
+        raise LimitError("Gemini şu an çok yoğun ya da kullanım sınırı doldu "
+                         f"({len(candidates)} model denendi). Biraz sonra tekrar dene.")
     raise LLMError(f"Gemini yanıt vermedi: {last}")
 
 
@@ -313,7 +340,7 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict
         if any(h in err.lower() for h in _LOGIN_HINTS):
             raise LLMError(f"{info['name']} giriş yapılmamış görünüyor. Terminal'de bir kez çalıştır: "
                            f"{info['login']}. Ayrıntı: {err[-200:]}")
-        if any(h in err.lower() for h in ("limit", "quota", "rate", "usage")):
+        if any(h in err.lower() for h in ("limit", "quota", "rate", "usage", "overloaded", "high demand", "unavailable", "503", "529")):
             raise LimitError(f"{info['name']} abonelik kullanım sınırına takıldı, biraz sonra tekrar dene. "
                            f"Ayrıntı: {err[-200:]}")
         raise LLMError(f"{info['name']} hata verdi: {err or 'boş yanıt'}")
