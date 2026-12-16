@@ -221,10 +221,10 @@ CLI = {
                "install": "curl -fsSL https://claude.ai/install.sh | bash",
                "login": "claude   (açılınca /login yazıp Claude hesabınla giriş yap)"},
     "openai": {"bin": "codex", "name": "Codex (ChatGPT)",
-               "install": "brew install codex   (ya da: npm install -g @openai/codex)",
+               "install": "npm install -g @openai/codex   (Node.js gerekir: brew install node)",
                "login": "codex login   ('Sign in with ChatGPT' seç)"},
     "gemini": {"bin": "gemini", "name": "Gemini CLI",
-               "install": "brew install gemini-cli   (ya da: npm install -g @google/gemini-cli)",
+               "install": "npm install -g @google/gemini-cli   (Node.js gerekir: brew install node)",
                "login": "gemini   (açılınca 'Login with Google' seç)"},
 }
 

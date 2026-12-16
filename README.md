@@ -65,8 +65,8 @@ Uygulama Claude, ChatGPT ve Gemini işlerini bu bilgisayarda, **kendi hesabınla
 | | Kur | Giriş yap (bir kez) |
 |---|---|---|
 | **Claude** (Claude Code) | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude` yaz, açılınca `/login` ile Claude hesabına gir |
-| **ChatGPT** (Codex) | `brew install codex` (ya da `npm install -g @openai/codex`) | `codex login` → "Sign in with ChatGPT" |
-| **Gemini** (Gemini CLI) | `brew install gemini-cli` (ya da `npm install -g @google/gemini-cli`) | `gemini` yaz → "Login with Google" |
+| **ChatGPT** (Codex) | `brew install node`, sonra `npm install -g @openai/codex` | `codex login` → "Sign in with ChatGPT" |
+| **Gemini** (Gemini CLI) | `npm install -g @google/gemini-cli` | `gemini` yaz → "Login with Google" |
 
 `brew` komutu yoksa önce [brew.sh](https://brew.sh) adresindeki tek satırlık komutla Homebrew'u kur.
 
