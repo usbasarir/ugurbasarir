@@ -115,6 +115,8 @@ def _parse_json_list(text: str) -> list[dict] | None:
         return None
 
 
+TOPIC_NEVER = ("claude",)  # Uğur: konu önerisi Claude'a devredilmez (Gemini olmazsa ChatGPT)
+
 DATA_RULES = """UYGULAMANIN VERDİĞİ VERİLERİ NASIL KULLANACAKSIN
 - REFERANS KANALLAR ve FIRSAT VİDEOLARI listeleri YouTube'dan gerçek rakamlardır. Bir konunun Türkçe YouTube
   durumunu yazarken önce bunlara bak; listede yoksa ve emin değilsen "kontrol et" yaz. Rakam uydurma.
@@ -185,7 +187,7 @@ Bu nişte fırsat videoları bulmak için YouTube arama ifadeleri yaz:
 - "en": 5 İngilizce arama (İngilizce YouTube'da bu türde çok izlenmiş hikâyeleri bulmak için; ör. "man who
   scammed a bank", "hacker who outsmarted", "con artist true story")
 Her biri 2-5 kelime, nişin farklı bir köşesini tarasın, genel kelime olmasın.
-Yanıt: ```json {{"tr": ["..."], "en": ["..."]}}```""", search=False)
+Yanıt: ```json {{"tr": ["..."], "en": ["..."]}}```""", search=False, never=TOPIC_NEVER)
     data = _parse_json_obj(r["text"])
     if not isinstance(data, dict):
         data = {"tr": data if isinstance(data, list) else [], "en": []}
@@ -288,7 +290,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
   "arama_en": "aynı aramanın İngilizcesi"
 }}],
  "ozet": "En güçlü üç konu sırayla ve net önerin (Markdown, kısa)"}}"""
-    r = llm.ask(provider, system, user, search=search)
+    r = llm.ask(provider, system, user, search=search, never=TOPIC_NEVER)
     data = _parse_json_obj(r["text"])
     items = (data.get("konular") if isinstance(data, dict) else data) or []
     summary = data.get("ozet", "") if isinstance(data, dict) else ""
@@ -442,7 +444,7 @@ KANAL VERİLERİ:
 Yanıt biçimi (Markdown): **Karar** (Yap / Açıyı değiştir / Ele) ve **Puan** (1-10), **Malzeme** (kaç dakikayı
 doldurur, sahne iskeleti), **Karakter / Karşısındaki güç / Hikâye**, **Türkçe YouTube durumu**, **Zayıf yanı**,
 **Önerilen açı, başlık fikri ve açılış ayrıntısı**."""
-    return llm.ask(provider, system, user)
+    return llm.ask(provider, system, user, never=TOPIC_NEVER)
 
 
 def _section(md: str, heading: str) -> str:

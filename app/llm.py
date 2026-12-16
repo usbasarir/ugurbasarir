@@ -35,7 +35,7 @@ def configured() -> dict:
 
 
 def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
-        fallback: bool = True) -> dict:
+        fallback: bool = True, never: tuple = ()) -> dict:
     """Metin üretir. Seçilen yapay zekânın limiti dolarsa (ayar açıksa) işi sıradakine devreder.
     Dönen: {"text", "provider", "model", "fallback_from"?}"""
     s = load_settings()
@@ -45,7 +45,8 @@ def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
         if not (fallback and s.get("auto_fallback")):
             raise
         conf = configured()
-        order = [p for p in s.get("fallback_order") or list(PROVIDERS) if p != provider and conf.get(p)]
+        order = [p for p in s.get("fallback_order") or list(PROVIDERS)
+                 if p != provider and p not in never and conf.get(p)]
         for alt in order:
             try:
                 r = _ask_one(alt, system, prompt, search)
@@ -126,11 +127,12 @@ def _version(name: str) -> float:
 
 
 def _gemini_pick(names: list[str]) -> list[str]:
-    """Tercih sırası: en yeni sürüm; aynı sürümde pro > flash > flash-lite; kararlı > önizleme."""
+    """Tercih sırası: kararlı modeller önce (önizlemeler ücretsiz katmanda sık sık "yoğun" hatası verir);
+    sonra en yeni sürüm; aynı sürümde pro > flash > flash-lite."""
     def score(n):
         tier = 3 if "pro" in n else (1 if "lite" in n else 2)
         stable = 0 if ("preview" in n or "exp" in n) else 1
-        return (_version(n), tier, stable, -len(n))
+        return (stable, _version(n), tier, -len(n))
     return sorted(names, key=score, reverse=True)
 
 
