@@ -18,6 +18,10 @@ class LLMError(RuntimeError):
     pass
 
 
+class LimitError(LLMError):
+    """Kullanım limiti doldu: iş başka bir yapay zekâya devredilebilir."""
+
+
 KEY_FIELD = {"claude": "anthropic_key", "gemini": "gemini_key", "openai": "openai_key"}
 
 
@@ -29,8 +33,30 @@ def configured() -> dict:
     return out
 
 
-def ask(provider: str, system: str, prompt: str, *, search: bool | None = None) -> dict:
-    """Metin üretir. Dönen: {"text", "provider", "model"}"""
+def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
+        fallback: bool = True) -> dict:
+    """Metin üretir. Seçilen yapay zekânın limiti dolarsa (ayar açıksa) işi sıradakine devreder.
+    Dönen: {"text", "provider", "model", "fallback_from"?}"""
+    s = load_settings()
+    try:
+        return _ask_one(provider, system, prompt, search)
+    except LimitError as first:
+        if not (fallback and s.get("auto_fallback")):
+            raise
+        conf = configured()
+        order = [p for p in s.get("fallback_order") or list(PROVIDERS) if p != provider and conf.get(p)]
+        for alt in order:
+            try:
+                r = _ask_one(alt, system, prompt, search)
+                r["fallback_from"] = provider
+                r["model"] = f"{r['model']} (yedek: {PROVIDERS[provider]} limiti dolmuştu)"
+                return r
+            except LimitError:
+                continue
+        raise LimitError(f"{first} Yedeklerin de limiti dolu ya da kurulu değil.")
+
+
+def _ask_one(provider: str, system: str, prompt: str, search: bool | None) -> dict:
     s = load_settings()
     if provider in PROVIDERS and s.get(f"{provider}_mode") == "cli":
         return _cli(provider, s, system, prompt, s["gemini_search"] if search is None else search)
@@ -67,7 +93,7 @@ def _claude(s: dict, system: str, prompt: str) -> dict:
     except anthropic.AuthenticationError:
         raise LLMError("Claude API anahtarı geçersiz.")
     except anthropic.RateLimitError:
-        raise LLMError("Claude kullanım sınırına takıldı, biraz sonra tekrar deneyin.")
+        raise LimitError("Claude kullanım sınırına takıldı, biraz sonra tekrar deneyin.")
     except anthropic.APIStatusError as e:
         raise LLMError(f"Claude hatası ({e.status_code}): {e.message}")
     except anthropic.APIConnectionError:
@@ -133,6 +159,8 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
                 if getattr(e, "code", None) in (401, 403) and "API key" in str(e):
                     raise LLMError("Gemini API anahtarı geçersiz.")
                 continue  # ücretsiz katman sınırı ya da model kapalıysa sıradakini dene
+    if last is not None and getattr(last, "code", None) == 429:
+        raise LimitError(f"Gemini kullanım sınırına takıldı: {last}")
     raise LLMError(f"Gemini yanıt vermedi: {last}")
 
 
@@ -161,7 +189,7 @@ def _openai(s: dict, system: str, prompt: str) -> dict:
     except openai.AuthenticationError:
         raise LLMError("OpenAI API anahtarı geçersiz.")
     except openai.RateLimitError:
-        raise LLMError("OpenAI kullanım sınırı ya da bakiye yetersiz.")
+        raise LimitError("OpenAI kullanım sınırı ya da bakiye yetersiz.")
     except openai.APIStatusError as e:
         raise LLMError(f"ChatGPT hatası ({e.status_code}): {e.message}")
     except openai.APIConnectionError:
@@ -286,12 +314,12 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict
             raise LLMError(f"{info['name']} giriş yapılmamış görünüyor. Terminal'de bir kez çalıştır: "
                            f"{info['login']}. Ayrıntı: {err[-200:]}")
         if any(h in err.lower() for h in ("limit", "quota", "rate", "usage")):
-            raise LLMError(f"{info['name']} abonelik kullanım sınırına takıldı, biraz sonra tekrar dene. "
+            raise LimitError(f"{info['name']} abonelik kullanım sınırına takıldı, biraz sonra tekrar dene. "
                            f"Ayrıntı: {err[-200:]}")
         raise LLMError(f"{info['name']} hata verdi: {err or 'boş yanıt'}")
     return {"text": text, "provider": provider, "model": f"{info['name']}" + (f" · {model}" if model else "")}
 
 
 def test(provider: str) -> dict:
-    r = ask(provider, "Kısa yanıt ver.", "Sadece 'tamam' yaz.", search=False)
+    r = ask(provider, "Kısa yanıt ver.", "Sadece 'tamam' yaz.", search=False, fallback=False)
     return {"ok": True, "text": r["text"][:200], "model": r["model"]}

@@ -41,6 +41,22 @@ def _feedback_text() -> str:
     return "\n\n".join(out) or "(Henüz geri bildirim yok.)"
 
 
+def _voice() -> str:
+    """Uğur'un dili ve kuralları: konu, rapor ve senaryo isteklerinin hepsine eklenir."""
+    return f"""=== UĞUR'UN SENARYO DİLİ (önerdiğin hook, başlık ve örnek cümleler bu dille yazılır) ===
+{load_prompt('ugur-senaryo-dili')}
+
+=== SHORTS / REELS KURALLARI ===
+{load_prompt('ugur-shorts-senaryo')}
+
+=== UZUN VİDEO KURALLARI ===
+{load_prompt('uzun-form-senaryo')}"""
+
+
+CHAT_TONE = ("Uğur'la konuşur gibi yaz: samimi, doğrudan, 'sen' diye hitap ederek. Kurumsal rapor dili, "
+             "abartılı övgü ve dolgu cümlesi yok. Türkçe düşün, Türkçe kur; çeviri kokan cümle kurma.")
+
+
 def _provider(p: str | None, key: str) -> str:
     return p or load_settings()[key]
 
@@ -50,7 +66,7 @@ def _provider(p: str | None, key: str) -> str:
 def build_auto_profile(provider: str | None = None) -> dict:
     provider = _provider(provider, "topics_provider")
     system = ("Sen Türkçe YouTube kanallarını verilerle analiz eden bir içerik stratejistisin. "
-              "Sadece verilen verilere dayan, tahmin yürütüyorsan bunu açıkça söyle.")
+              "Sadece verilen verilere dayan, tahmin yürütüyorsan bunu açıkça söyle. " + CHAT_TONE)
     user = f"""Aşağıda bir kanalın sahibinin yazdığı profil ve kanalın gerçek verileri var.
 Bu kanal için kısa ve somut bir "veriden çıkan profil" yaz (en fazla 250 kelime, madde madde):
 - Kanalın gerçekte hangi nişte güçlü olduğu
@@ -91,11 +107,11 @@ Her öneri için neden tutacağını kanalın gerçek verisinden (benzer videosu
 dışarıdaki somut bir kanıttan (başka kanalda tutmuş benzer video, gündem) göster. Kanalın zaten yaptığı bir
 konuyu önerme; aynı konuyu yeni bir açıdan öneriyorsan bunu açıkça belirt. Uydurma rakam ya da kaynak yazma.
 
-KANALIN KONU SEÇİM KURALLARI (Shorts):
-{_section(load_prompt('ugur-shorts-senaryo'), 'Konu seçimi')}
+Hook'ları Uğur'un kurallarına göre yaz (Shorts: karakteri gösteren iddialı tek cümle; uzun video: açılış kalıbı).
+Konuyu Shorts ve uzun video kurallarındaki "Konu seçimi" ölçütlerinden geçir; geçemeyeni önerme.
+{CHAT_TONE}
 
-KANALIN KONU SEÇİM KURALLARI (Uzun video):
-{_section(load_prompt('uzun-form-senaryo'), 'Konu seçimi')}
+{_voice()}
 
 {TOOL_NOTE}"""
     user = f"""KANAL SAHİBİNİN PROFİLİ:
@@ -157,9 +173,10 @@ Yap / Açıyı değiştir / Ele kararı ver, gerekçesini somut söyle. Zayıfsa
 Kanal bu konuyu ya da çok benzerini daha önce yaptı mı, başlık listesine bakarak söyle.
 Biliyorsan başka kanalların bu konuyu yapıp yapmadığını ve ne kadar tuttuğunu söyle; emin değilsen uydurma.
 
-KONU SEÇİM KURALLARI:
-{_section(load_prompt('ugur-shorts-senaryo'), 'Konu seçimi')}
-{_section(load_prompt('uzun-form-senaryo'), 'Konu seçimi')}
+{CHAT_TONE}
+
+{_voice()}
+
 {TOOL_NOTE}"""
     user = f"""KONU FİKRİ: {topic}
 
@@ -183,9 +200,15 @@ def _section(md: str, heading: str) -> str:
 
 def make_report(provider: str | None = None) -> dict:
     provider = _provider(provider, "report_provider")
-    system = """Sen deneyimli bir YouTube büyüme danışmanısın. Türkçe, net ve somut yaz.
+    system = f"""Sen deneyimli bir YouTube büyüme danışmanısın. Net ve somut yaz.
 Genel tavsiye ("tutarlı olun", "kaliteli içerik üretin") yazma; her öneri bu kanalın verisindeki bir bulguya dayansın
-ve hangi rakama dayandığını söyle. Veri yetersizse bunu belirt, uydurma."""
+ve hangi rakama dayandığını söyle. Veri yetersizse bunu belirt, uydurma.
+Önerilerin Uğur'un aşağıdaki kurallarıyla çelişmesin; hook ya da başlık örneği verirsen onun diliyle yaz.
+{CHAT_TONE}
+
+{_voice()}
+
+{TOOL_NOTE}"""
     user = f"""KANAL SAHİBİNİN PROFİLİ:
 {_profile_text()}
 
@@ -212,7 +235,8 @@ Bu verilerle bir kanal raporu yaz (Markdown). Bölümler:
 def _style_system(fmt: str) -> str:
     guide = load_prompt("ugur-shorts-senaryo") if fmt == "short" else load_prompt("uzun-form-senaryo")
     return f"""Sen Uğur'un YouTube kanalı için senaryo yazıyorsun. Aşağıdaki iki kılavuz onun kendi kurallarıdır,
-harfiyen uygula. Türkçe düşün, Türkçe kur; çeviri kokan cümle kurma.
+harfiyen uygula. Türkçe düşün, Türkçe kur; çeviri kokan cümle kurma. Eleştiri ve açıklama yazarken de
+Uğur'la konuşur gibi samimi ve doğrudan ol.
 {TOOL_NOTE}
 
 === SENARYO DİLİ ===

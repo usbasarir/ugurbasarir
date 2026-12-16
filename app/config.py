@@ -43,6 +43,9 @@ DEFAULTS: dict = {
     "report_provider": "gemini",
     "script_provider": "claude",
     "gemini_search": True,
+    # Bir yapay zekânın limiti dolarsa işi sıradaki yapsın
+    "auto_fallback": True,
+    "fallback_order": ["claude", "openai", "gemini"],
 }
 
 # Ortam değişkenleri (.env ya da terminal) dosyadaki boş değerlerin yerine geçer.
@@ -118,5 +121,28 @@ def public_settings() -> dict:
     return s
 
 
+USER_PROMPTS_DIR = DATA_DIR / "prompts"  # uygulamadan düzenlenen kılavuzlar burada saklanır
+
+GUIDES = {
+    "ugur-senaryo-dili": "Senaryo dili",
+    "ugur-shorts-senaryo": "Shorts / Reels kuralları",
+    "uzun-form-senaryo": "Uzun video kuralları",
+}
+
+
 def prompt(name: str) -> str:
+    user = USER_PROMPTS_DIR / f"{name}.md"
+    if user.exists():
+        return user.read_text(encoding="utf-8")
     return (PROMPTS_DIR / f"{name}.md").read_text(encoding="utf-8")
+
+
+def save_prompt(name: str, text: str) -> None:
+    if name not in GUIDES:
+        raise KeyError(name)
+    USER_PROMPTS_DIR.mkdir(parents=True, exist_ok=True)
+    (USER_PROMPTS_DIR / f"{name}.md").write_text(text, encoding="utf-8")
+
+
+def reset_prompt(name: str) -> None:
+    (USER_PROMPTS_DIR / f"{name}.md").unlink(missing_ok=True)

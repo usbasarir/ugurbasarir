@@ -9,7 +9,8 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import ai, db, llm, stats, youtube
-from .config import CLIENT_SECRET_FILE, DEMO, WEB_DIR, public_settings, save_settings
+from .config import (CLIENT_SECRET_FILE, DEMO, GUIDES, WEB_DIR, prompt, public_settings, reset_prompt,
+                     save_prompt, save_settings)
 
 app = FastAPI(title="Kanal Paneli")
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
@@ -144,6 +145,20 @@ def get_profile():
 def post_profile(body: dict = Body(...)):
     db.set_profile({k: v for k, v in body.items() if k in ai.PROFILE_FIELDS})
     return get_profile()
+
+
+@app.get("/api/guides")
+def guides():
+    return [{"id": k, "label": v, "text": prompt(k)} for k, v in GUIDES.items()]
+
+
+@app.post("/api/guides/{gid}")
+def put_guide(gid: str, body: dict = Body(...)):
+    if body.get("reset"):
+        reset_prompt(gid)
+    else:
+        save_prompt(gid, body["text"])
+    return guides()
 
 
 @app.post("/api/profile/auto")

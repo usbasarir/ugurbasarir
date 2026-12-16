@@ -354,6 +354,7 @@ async function loadProfile() {
   const p = await api("/api/profile");
   $("#profile-form").innerHTML = Object.entries(p.fields).map(([k, label]) =>
     `<label>${esc(label)}<textarea data-k="${k}" rows="${k === "otomatik" ? 10 : 3}">${esc(p.values[k] || "")}</textarea></label>`).join("");
+  loadGuides();
 }
 $("#p-save").addEventListener("click", async () => {
   const body = {}; $$("#profile-form textarea").forEach((t) => (body[t.dataset.k] = t.value));
@@ -367,12 +368,28 @@ $("#p-auto").addEventListener("click", async () => {
   loadProfile(); toast("Verilerden çıkan profil yazıldı; kontrol edip düzeltebilirsin.", true);
 });
 
+let GUIDES = [], guideId = null;
+async function loadGuides() {
+  GUIDES = await api("/api/guides");
+  guideId = guideId || GUIDES[0].id;
+  $("#guide-tabs").innerHTML = GUIDES.map((g) => `<button data-g="${g.id}" class="${g.id === guideId ? "active" : ""}">${esc(g.label)}</button>`).join("");
+  $$("#guide-tabs button").forEach((b) => (b.onclick = () => { guideId = b.dataset.g; loadGuides(); }));
+  $("#guide-text").value = GUIDES.find((g) => g.id === guideId).text;
+}
+$("#guide-save").addEventListener("click", async () => {
+  await api(`/api/guides/${guideId}`, { method: "POST", body: { text: $("#guide-text").value } }); toast("Kılavuz kaydedildi", true);
+});
+$("#guide-reset").addEventListener("click", async () => {
+  if (!confirm("Bu kılavuz ilk hâline dönsün mü? Uygulamada yaptığın değişiklikler silinir.")) return;
+  await api(`/api/guides/${guideId}`, { method: "POST", body: { reset: true } }); loadGuides();
+});
+
 /* ---------------------------------------------------------------- ayarlar */
 async function loadSettings() {
   const s = (STATE.settings = await api("/api/settings"));
   $("#k-gemini").value = s.gemini_key; $("#k-claude").value = s.anthropic_key; $("#k-openai").value = s.openai_key;
   $("#m-claude").value = s.claude_model; $("#m-gemini").value = s.gemini_model; $("#m-openai").value = s.openai_model;
-  $("#d-search").checked = !!s.gemini_search; $("#t-search").checked = !!s.gemini_search;
+  $("#d-search").checked = !!s.gemini_search; $("#d-fallback").checked = s.auto_fallback !== false; $("#t-search").checked = !!s.gemini_search;
   fillProviderSelects();
   $("#d-topics").value = s.topics_provider; $("#d-report").value = s.report_provider; $("#d-script").value = s.script_provider;
   const y = STATE.status?.youtube || {};
@@ -410,7 +427,7 @@ $("#k-save").addEventListener("click", async () => {
     gemini_key: $("#k-gemini").value.trim(), anthropic_key: $("#k-claude").value.trim(), openai_key: $("#k-openai").value.trim(),
     claude_model: $("#m-claude").value.trim(), gemini_model: $("#m-gemini").value.trim(), openai_model: $("#m-openai").value.trim(),
     topics_provider: $("#d-topics").value, report_provider: $("#d-report").value, script_provider: $("#d-script").value,
-    gemini_search: $("#d-search").checked } });
+    gemini_search: $("#d-search").checked, auto_fallback: $("#d-fallback").checked } });
   await loadStatus(); loadSettings(); toast("Kaydedildi", true);
 });
 $("#m-list").addEventListener("click", async () => {

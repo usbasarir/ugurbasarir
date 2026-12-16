@@ -134,6 +134,11 @@
     <div class="row gap"><select class="prov" id="p-prov"></select><button id="p-auto">Verilerden profil çıkar</button><button class="primary" id="p-save">Kaydet</button></div></div>
   <p class="muted small">Bu sayfa uygulamanın “eğitimi”. Yazdıkların; konu önerisi, rapor ve senaryo yazımında her seferinde yapay zekâya verilir. Senaryo dili ve format kuralların (Shorts, uzun form, senaryo dili kılavuzları) ayrıca otomatik eklenir.</p>
   <div id="profile-form" class="form one"></div>
+  <h2 class="mt">Kurallarım ve dilim</h2>
+  <p class="muted small">Bu kılavuzlar konu önerisi, rapor, konu kontrolü ve senaryo yazımında Claude, Gemini ve ChatGPT'ye her seferinde verilir. Burada değiştirdiğin hâli kullanılır.</p>
+  <div class="seg" id="guide-tabs"></div>
+  <div class="card mt"><textarea id="guide-text" rows="24"></textarea>
+    <div class="row gap mt"><button class="primary" id="guide-save">Kılavuzu kaydet</button><button class="ghost" id="guide-reset">İlk hâline döndür</button></div></div>
 </section>
 
 <!-- AYARLAR -->
@@ -165,6 +170,7 @@
         <label>Rapor <select class="prov plain" id="d-report"></select></label>
         <label>Senaryo yazımı <select class="prov plain" id="d-script"></select></label>
         <label class="check full"><input type="checkbox" id="d-search"> Gemini konu önerirken Google Arama kullansın</label>
+        <label class="check full"><input type="checkbox" id="d-fallback"> Bir yapay zekânın limiti dolarsa işi otomatik olarak diğerine ver (sıra: Claude → ChatGPT → Gemini)</label>
       </div>
       <details><summary>API anahtarları (sadece API modunda gerekir)</summary>
         <div class="form one">
