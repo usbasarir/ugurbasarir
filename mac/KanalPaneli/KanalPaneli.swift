@@ -46,9 +46,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         NSApp.activate(ignoringOtherApps: true)
 
         showMessage("Açılıyor…", "Panel hazırlanıyor.")
-        ping { ok in
-            if ok { self.loadPanel() } else { self.launchServer() }
+        startup()
+    }
+
+    /// Çalışan bir sunucu varsa ona bağlan; demo modunda açık kalmış eski bir sunucuysa kapatıp gerçeğini başlat.
+    func startup() {
+        status { ok, demo in
+            if !ok { self.launchServer(); return }
+            if !demo { self.loadPanel(); return }
+            self.showMessage("Açılıyor…", "Arka planda açık kalmış demo sunucusu kapatılıyor.")
+            self.stopForeignServer()
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                self.launchServer()
+            }
         }
+    }
+
+    func status(_ done: @escaping (Bool, Bool) -> Void) {
+        var req = URLRequest(url: BASE.appendingPathComponent("api/status"))
+        req.timeoutInterval = 1.5
+        URLSession.shared.dataTask(with: req) { data, resp, _ in
+            let ok = (resp as? HTTPURLResponse)?.statusCode == 200
+            var demo = false
+            if let data = data, let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                demo = (obj["demo"] as? Bool) ?? false
+            }
+            Task { @MainActor in done(ok, demo) }
+        }.resume()
+    }
+
+    func stopForeignServer() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "curl -fs -X POST http://127.0.0.1:\(PORT)/api/shutdown >/dev/null 2>&1; sleep 1; "
+                       + "lsof -ti tcp:\(PORT) | xargs kill 2>/dev/null; true"]
+        try? p.run()
+        p.waitUntilExit()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -203,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
                 NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: logPath)])
             default:
                 showMessage("Açılıyor…", "Yeniden deneniyor.")
-                ping { ok in if ok { self.loadPanel() } else { self.launchServer() } }
+                startup()
             }
             return
         }
