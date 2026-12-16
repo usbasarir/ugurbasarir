@@ -372,7 +372,7 @@ async function loadProfile() {
   const p = await api("/api/profile");
   $("#profile-form").innerHTML = Object.entries(p.fields).map(([k, label]) =>
     `<label>${esc(label)}<textarea data-k="${k}" rows="${k === "otomatik" ? 10 : 3}">${esc(p.values[k] || "")}</textarea></label>`).join("");
-  loadGuides();
+  loadGuides(); loadRefs();
 }
 $("#p-save").addEventListener("click", async () => {
   const body = {}; $$("#profile-form textarea").forEach((t) => (body[t.dataset.k] = t.value));
@@ -384,6 +384,19 @@ $("#p-auto").addEventListener("click", async () => {
   const p = $("#p-prov").value;
   await busy(`${PROV[p]} kanal verilerini inceliyor…`, () => api("/api/profile/auto", { method: "POST", body: { provider: p } }));
   loadProfile(); toast("Verilerden çıkan profil yazıldı; kontrol edip düzeltebilirsin.", true);
+});
+
+async function loadRefs() {
+  const r = await api("/api/references");
+  $("#ref-dir").value = STATE.settings?.reference_dir || r.folder;
+  $("#ref-status").innerHTML = !r.exists ? `<span class="down">Klasör bulunamadı: ${esc(r.folder)}</span>`
+    : !r.files.length ? `Klasör var ama okunabilir senaryo yok.`
+    : `✅ ${r.files.length} senaryo okunuyor: ${r.files.map(esc).join(", ")}`;
+  if (r.skipped.length) $("#ref-status").innerHTML += `<div class="muted">Okunamayan: ${r.skipped.map(esc).join(", ")}</div>`;
+}
+$("#ref-save").addEventListener("click", async () => {
+  STATE.settings = await api("/api/settings", { method: "POST", body: { reference_dir: $("#ref-dir").value.trim() } });
+  await loadRefs(); toast("Referans klasörü kaydedildi", true);
 });
 
 let GUIDES = [], guideId = null;

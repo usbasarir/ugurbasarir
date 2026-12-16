@@ -142,3 +142,4 @@ details { margin: 10px 0; } summary { cursor: pointer; color: var(--text-seconda
 .conn .st { font-size: 12px; }
 .conn code { font-size: 12px; background: var(--bg); padding: 2px 6px; border-radius: 4px; user-select: all; }
 .conn .help { grid-column: 2 / -1; font-size: 12px; color: var(--text-secondary); line-height: 1.9; }
+.grow { flex: 1; min-width: 0; }

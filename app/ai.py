@@ -5,7 +5,7 @@ import json
 import re
 import uuid
 
-from . import db, llm, stats
+from . import db, llm, references, stats
 import platform
 import subprocess
 import unicodedata
@@ -24,7 +24,8 @@ PROFILE_FIELDS = {
 }
 
 TOOL_NOTE = ("Kılavuzlarda geçen Claude Doc, klasör erişimi ya da başka araç talimatları bu uygulamada geçerli "
-             "değil; sonucu doğrudan yanıt metni olarak ver.")
+             "değil; referans klasöründeki senaryolar (varsa) uygulama tarafından aşağıya eklenmiştir. Sonucu "
+             "doğrudan yanıt metni olarak ver.")
 
 
 def _profile_text() -> str:
@@ -251,7 +252,9 @@ Uğur'la konuşur gibi samimi ve doğrudan ol.
 {guide}
 
 === KANAL PROFİLİ ===
-{_profile_text()}"""
+{_profile_text()}
+
+{references.prompt_block()}"""
 
 
 def create_script(title: str, fmt: str, notes: str, provider: str | None = None) -> dict:

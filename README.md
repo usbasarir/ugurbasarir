@@ -92,6 +92,10 @@ YouTube izni (ve girersen API anahtarları) yalnızca bu bilgisayarda, `data/` k
    - **Talimatla düzelt:** "hook daha iddialı olsun" gibi tek bir istek.
    - **Elle düzenle:** metni kendin düzeltip yeni sürüm olarak kaydedersin.
 
+## Referans senaryolar
+
+`~/Desktop/Youtube/Script Referans` klasöründeki senaryolar (.txt, .md, .docx, .rtf, .doc) senaryo yazma, inceletme, birleştirme ve düzeltmede bütün yapay zekâlara örnek olarak verilir. En yeni dosyalar önce gelir, toplam ~60 bin karakter. Klasörü **Kanal profili → Referans senaryolarım** bölümünden değiştirebilirsin. Pages ve PDF okunmaz, onları Word ya da metin olarak dışa aktar.
+
 ## Video (RedPuppet)
 
 ChatGPT'deki (Codex) RedPuppet becerisi `skills/redpuppet/` klasöründe. Codex'te nasıl çalışıyorsa Claude Code'da da aynı kurallarla çalışacak şekilde uyarlandı. Biri limite takılırsa aynı proje klasöründen öteki devam eder.

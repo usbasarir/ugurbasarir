@@ -8,7 +8,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, llm, stats, youtube
+from . import ai, db, llm, references, stats, youtube
 from .config import (CLIENT_SECRET_FILE, DEMO, GUIDES, WEB_DIR, prompt, public_settings, reset_prompt,
                      save_prompt, save_settings)
 
@@ -145,6 +145,11 @@ def get_profile():
 def post_profile(body: dict = Body(...)):
     db.set_profile({k: v for k, v in body.items() if k in ai.PROFILE_FIELDS})
     return get_profile()
+
+
+@app.get("/api/references")
+def refs():
+    return references.status()
 
 
 @app.get("/api/guides")
