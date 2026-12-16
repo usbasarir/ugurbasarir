@@ -25,6 +25,11 @@ DEMO = os.environ.get("KANAL_DEMO") == "1"
 DB_FILE = DATA_DIR / ("demo.db" if DEMO else "kanal.db")
 
 DEFAULTS: dict = {
+    # "cli": bilgisayardaki resmi komut satırı aracı + abonelik hesabı (API kredisi harcamaz)
+    # "api": API anahtarı (kullandıkça öde)
+    "claude_mode": "cli",
+    "gemini_mode": "cli",
+    "openai_mode": "cli",
     "anthropic_key": "",
     "gemini_key": "",
     "openai_key": "",

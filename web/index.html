@@ -156,12 +156,9 @@
       <p class="muted small">Bağlandıktan sonra uygulama açık kaldığı sürece her saat başı sayaçları, günde iki kez de günlük analiz verilerini kendisi çeker.</p>
     </div>
     <div class="card">
-      <h3>2. Yapay zekâ anahtarları</h3>
-      <div class="form one">
-        <label>Gemini API anahtarı <span class="muted small">(ücretsiz: aistudio.google.com → Get API key)</span><input id="k-gemini" type="password"></label>
-        <label>Claude API anahtarı <span class="muted small">(console.anthropic.com, kullandıkça öde)</span><input id="k-claude" type="password"></label>
-        <label>ChatGPT / OpenAI API anahtarı <span class="muted small">(platform.openai.com, kullandıkça öde)</span><input id="k-openai" type="password"></label>
-      </div>
+      <h3>2. Yapay zekâ bağlantıları</h3>
+      <p class="muted small"><b>Abonelik modu:</b> Claude, ChatGPT ve Gemini işleri, bu bilgisayarda kendi hesabınla giriş yaptığın resmi araçlar (Claude Code, Codex, Gemini CLI) üzerinden yapılır. Abonelik limitinden düşer, API kredisi harcamaz. <b>API modu:</b> API anahtarıyla, kullandıkça öde.</p>
+      <div id="ai-conn"></div>
       <h3 class="mt">Varsayılanlar</h3>
       <div class="form">
         <label>Konu önerisi <select class="prov plain" id="d-topics"></select></label>
@@ -169,11 +166,18 @@
         <label>Senaryo yazımı <select class="prov plain" id="d-script"></select></label>
         <label class="check full"><input type="checkbox" id="d-search"> Gemini konu önerirken Google Arama kullansın</label>
       </div>
+      <details><summary>API anahtarları (sadece API modunda gerekir)</summary>
+        <div class="form one">
+          <label>Gemini API anahtarı <span class="muted small">(ücretsiz: aistudio.google.com → Get API key)</span><input id="k-gemini" type="password"></label>
+          <label>Claude API anahtarı <span class="muted small">(console.anthropic.com, kullandıkça öde)</span><input id="k-claude" type="password"></label>
+          <label>ChatGPT / OpenAI API anahtarı <span class="muted small">(platform.openai.com, kullandıkça öde)</span><input id="k-openai" type="password"></label>
+        </div>
+      </details>
       <details><summary>Model seçimi (boş bırakılırsa otomatik)</summary>
         <div class="form one">
-          <label>Claude modeli <input id="m-claude" placeholder="claude-opus-5-5"></label>
-          <label>Gemini modeli <input id="m-gemini" placeholder="otomatik: en yeni Gemini" list="ml-gemini"><datalist id="ml-gemini"></datalist></label>
-          <label>ChatGPT modeli <input id="m-openai" placeholder="otomatik: en yeni GPT" list="ml-openai"><datalist id="ml-openai"></datalist></label>
+          <label>Claude modeli <input id="m-claude" placeholder="otomatik (abonelikte hesabının varsayılanı)"></label>
+          <label>Gemini modeli <input id="m-gemini" placeholder="otomatik" list="ml-gemini"><datalist id="ml-gemini"></datalist></label>
+          <label>ChatGPT modeli <input id="m-openai" placeholder="otomatik" list="ml-openai"><datalist id="ml-openai"></datalist></label>
         </div>
         <button id="m-list">Hesabımdaki modelleri listele</button>
       </details>

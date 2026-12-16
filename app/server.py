@@ -67,6 +67,16 @@ def client_secret(body: dict = Body(...)):
     return youtube.auth_status()
 
 
+@app.get("/api/cli")
+def cli_status():
+    return llm.cli_status()
+
+
+@app.post("/api/llm/test/{provider}")
+def llm_test(provider: str):
+    return llm.test(provider)
+
+
 @app.get("/api/models/{provider}")
 def models(provider: str):
     try:

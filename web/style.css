@@ -136,3 +136,8 @@ details { margin: 10px 0; } summary { cursor: pointer; color: var(--text-seconda
 #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #3a1d1d; border: 1px solid var(--bad);
   padding: 10px 16px; border-radius: 8px; z-index: 60; max-width: 80vw; }
 #toast.ok { background: #1d3a22; border-color: var(--good); }
+
+.conn { display: grid; grid-template-columns: 90px 1fr auto auto; gap: 8px 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #242424; }
+.conn .st { font-size: 12px; }
+.conn code { font-size: 12px; background: var(--bg); padding: 2px 6px; border-radius: 4px; user-select: all; }
+.conn .help { grid-column: 2 / -1; font-size: 12px; color: var(--text-secondary); line-height: 1.9; }

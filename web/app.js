@@ -50,7 +50,7 @@ async function loadStatus() {
   const hint = $("#setup-hint");
   const steps = [];
   if (!s.demo && !s.youtube.connected) steps.push("YouTube kanalını bağla");
-  if (!Object.values(s.providers).some(Boolean)) steps.push("en az bir yapay zekâ anahtarı gir (Gemini ücretsiz)");
+  if (!Object.values(s.providers).some(Boolean)) steps.push("en az bir yapay zekâ bağlantısı kur (Claude Code, Codex ya da Gemini CLI)");
   hint.hidden = !steps.length;
   hint.innerHTML = `Başlamak için <a href="#ayarlar" onclick="showTab('ayarlar')">Ayarlar</a> sayfasından: ${steps.join(", ")}.`;
   fillProviderSelects();
@@ -63,7 +63,7 @@ function fillProviderSelects() {
   $$("select.prov").forEach((sel) => {
     const cur = sel.value || (set && set[defaults[sel.id]]) || "gemini";
     sel.innerHTML = Object.entries(PROV).map(([k, v]) =>
-      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}${sel.classList.contains("plain") || conf[k] ? "" : " (anahtar yok)"}</option>`).join("");
+      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}${sel.classList.contains("plain") || conf[k] ? "" : (set?.[k + "_mode"] === "api" ? " (anahtar yok)" : " (kurulu değil)")}</option>`).join("");
   });
 }
 
@@ -382,6 +382,28 @@ async function loadSettings() {
     : y.has_client_secret ? "OAuth dosyası hazır. “YouTube'u bağla”ya bas." : "Önce OAuth dosyasını ekle (aşağıda).";
   if (y.error) $("#yt-status").innerHTML += `<div class="down small">${esc(y.error)}</div>`;
   $("#cs-box").open = !y.has_client_secret && !STATE.status?.demo;
+  renderConn(await api("/api/cli"));
+}
+function renderConn(cli) {
+  $("#ai-conn").innerHTML = Object.entries(cli).map(([p, c]) => `<div class="conn" data-p="${p}">
+    <b>${PROV[p]}</b>
+    <span class="st">${c.mode === "api" ? (STATE.status?.providers?.[p] ? "API anahtarı girilmiş" : "API anahtarı yok")
+      : c.path ? `✅ ${esc(c.name)} bulundu` : `⚠ ${esc(c.name)} kurulu değil`}</span>
+    <select class="mode"><option value="cli" ${c.mode === "cli" ? "selected" : ""}>Abonelik</option><option value="api" ${c.mode === "api" ? "selected" : ""}>API</option></select>
+    <button class="small test">Test et</button>
+    ${c.mode === "cli" ? `<div class="help">${c.path ? "" : `Kur (Terminal): <code>${esc(c.install)}</code><br>`}Bir kez giriş yap: <code>${esc(c.login)}</code></div>` : ""}
+  </div>`).join("");
+  $$("#ai-conn .conn").forEach((el) => {
+    const p = el.dataset.p;
+    $(".mode", el).onchange = async (e) => {
+      STATE.settings = await api("/api/settings", { method: "POST", body: { [p + "_mode"]: e.target.value } });
+      await loadStatus(); loadSettings();
+    };
+    $(".test", el).onclick = async () => {
+      const r = await busy(`${PROV[p]} deneniyor…`, () => api(`/api/llm/test/${p}`, { method: "POST" }));
+      toast(`${PROV[p]} çalışıyor (${r.model}): ${r.text}`, true);
+    };
+  });
 }
 $("#k-save").addEventListener("click", async () => {
   STATE.settings = await api("/api/settings", { method: "POST", body: {

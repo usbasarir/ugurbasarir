@@ -1,9 +1,14 @@
 """Claude, Gemini ve ChatGPT için tek tip çağrı."""
 from __future__ import annotations
 
+import os
 import re
+import shutil
+import subprocess
+import uuid
+from pathlib import Path
 
-from .config import load_settings
+from .config import DATA_DIR, load_settings
 
 PROVIDERS = {"claude": "Claude", "gemini": "Gemini", "openai": "ChatGPT"}
 CLAUDE_DEFAULT = "claude-opus-5-5"
@@ -13,15 +18,22 @@ class LLMError(RuntimeError):
     pass
 
 
+KEY_FIELD = {"claude": "anthropic_key", "gemini": "gemini_key", "openai": "openai_key"}
+
+
 def configured() -> dict:
     s = load_settings()
-    return {"claude": bool(s["anthropic_key"]), "gemini": bool(s["gemini_key"]),
-            "openai": bool(s["openai_key"])}
+    out = {}
+    for p in PROVIDERS:
+        out[p] = bool(find_cli(p)) if s[f"{p}_mode"] == "cli" else bool(s[KEY_FIELD[p]])
+    return out
 
 
 def ask(provider: str, system: str, prompt: str, *, search: bool | None = None) -> dict:
     """Metin üretir. Dönen: {"text", "provider", "model"}"""
     s = load_settings()
+    if provider in PROVIDERS and s.get(f"{provider}_mode") == "cli":
+        return _cli(provider, s, system, prompt, s["gemini_search"] if search is None else search)
     if provider == "claude":
         return _claude(s, system, prompt)
     if provider == "gemini":
@@ -170,3 +182,116 @@ def list_models(provider: str) -> list[str]:
         import anthropic
         return [m.id for m in anthropic.Anthropic(api_key=s["anthropic_key"]).models.list()]
     return []
+
+
+# ---------------------------------------------------------------- abonelik modu (komut satırı araçları)
+# Claude Code, Codex (ChatGPT) ve Gemini CLI kendi hesabınla giriş yapılan resmi araçlardır.
+# Uygulama onları bu bilgisayarda çalıştırır; iş API kredisinden değil abonelik limitinden düşer.
+
+CLI = {
+    "claude": {"bin": "claude", "name": "Claude Code",
+               "install": "curl -fsSL https://claude.ai/install.sh | bash",
+               "login": "claude   (açılınca /login yazıp Claude hesabınla giriş yap)"},
+    "openai": {"bin": "codex", "name": "Codex (ChatGPT)",
+               "install": "brew install codex   (ya da: npm install -g @openai/codex)",
+               "login": "codex login   ('Sign in with ChatGPT' seç)"},
+    "gemini": {"bin": "gemini", "name": "Gemini CLI",
+               "install": "brew install gemini-cli   (ya da: npm install -g @google/gemini-cli)",
+               "login": "gemini   (açılınca 'Login with Google' seç)"},
+}
+
+_EXTRA_PATHS = ["/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin", "~/.claude/local", "~/.npm-global/bin",
+                "~/.volta/bin", "~/.bun/bin", "~/AppData/Roaming/npm"]
+
+
+def find_cli(provider: str) -> str | None:
+    name = CLI[provider]["bin"]
+    found = shutil.which(name)
+    if found:
+        return found
+    for d in _EXTRA_PATHS:
+        for cand in (Path(d).expanduser() / name, Path(d).expanduser() / f"{name}.cmd"):
+            if cand.exists():
+                return str(cand)
+    nvm = Path("~/.nvm/versions/node").expanduser()
+    if nvm.exists():
+        for cand in sorted(nvm.glob(f"*/bin/{name}"), reverse=True):
+            return str(cand)
+    return None
+
+
+def cli_status() -> dict:
+    s = load_settings()
+    return {p: {"mode": s[f"{p}_mode"], "path": find_cli(p), **CLI[p]} for p in PROVIDERS}
+
+
+_LOGIN_HINTS = ("not logged in", "login", "log in", "auth", "credential", "api key", "unauthorized", "401")
+
+
+def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict:
+    exe = find_cli(provider)
+    info = CLI[provider]
+    if not exe:
+        raise LLMError(f"{info['name']} bu bilgisayarda bulunamadı. Terminal'de kur: {info['install']} "
+                       f"— sonra bir kez giriş yap: {info['login']}")
+    work = DATA_DIR / "cli_work"  # boş çalışma klasörü: araçlar proje dosyalarını görmesin
+    work.mkdir(parents=True, exist_ok=True)
+    rid = uuid.uuid4().hex[:8]
+    model = s.get(f"{provider}_model") or ""
+    combined = (f"# TALİMATLAR\n{system}\n\n# GÖREV\n{prompt}\n\n"
+                "Yanıtını doğrudan metin olarak ver. Dosya oluşturma, komut çalıştırma.")
+    out_file = None
+    stdin = combined
+    if provider == "claude":
+        sys_file = work / f"system-{rid}.txt"
+        sys_file.write_text(system, encoding="utf-8")
+        cmd = [exe, "-p", "--output-format", "text", "--tools", "", "--strict-mcp-config",
+               "--no-session-persistence", "--system-prompt-file", str(sys_file), "--effort", "high"]
+        if model:
+            cmd += ["--model", model]
+        stdin = prompt
+    elif provider == "openai":
+        out_file = work / f"codex-{rid}.txt"
+        cmd = [exe, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--ephemeral",
+               "--color", "never", "-C", str(work), "-o", str(out_file)]
+        if model:
+            cmd += ["-m", model]
+        cmd.append("-")
+    else:  # gemini
+        task = "Yukarıdaki talimatlara göre görevi yap."
+        if search:
+            task += " Gerekirse Google'da arama yapabilirsin."
+        cmd = [exe, "-p", task, "-o", "text", "--approval-mode", "plan", "--skip-trust"]
+        if model:
+            cmd += ["-m", model]
+    env = dict(os.environ)
+    env["PATH"] = os.pathsep.join([env.get("PATH", "")] + [str(Path(p).expanduser()) for p in _EXTRA_PATHS])
+    try:
+        r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8",
+                           cwd=work, timeout=15 * 60, env=env)
+    except subprocess.TimeoutExpired:
+        raise LLMError(f"{info['name']} 15 dakikada yanıt vermedi.")
+    finally:
+        for f in work.glob(f"system-{rid}.txt"):
+            f.unlink(missing_ok=True)
+    text = ""
+    if out_file and out_file.exists():
+        text = out_file.read_text(encoding="utf-8").strip()
+        out_file.unlink(missing_ok=True)
+    elif r.returncode == 0:
+        text = r.stdout.strip()
+    if r.returncode != 0 or not text:
+        err = (r.stderr or r.stdout or "").strip()[-600:]
+        if any(h in err.lower() for h in _LOGIN_HINTS):
+            raise LLMError(f"{info['name']} giriş yapılmamış görünüyor. Terminal'de bir kez çalıştır: "
+                           f"{info['login']}. Ayrıntı: {err[-200:]}")
+        if any(h in err.lower() for h in ("limit", "quota", "rate", "usage")):
+            raise LLMError(f"{info['name']} abonelik kullanım sınırına takıldı, biraz sonra tekrar dene. "
+                           f"Ayrıntı: {err[-200:]}")
+        raise LLMError(f"{info['name']} hata verdi: {err or 'boş yanıt'}")
+    return {"text": text, "provider": provider, "model": f"{info['name']}" + (f" · {model}" if model else "")}
+
+
+def test(provider: str) -> dict:
+    r = ask(provider, "Kısa yanıt ver.", "Sadece 'tamam' yaz.", search=False)
+    return {"ok": True, "text": r["text"][:200], "model": r["model"]}

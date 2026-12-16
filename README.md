@@ -58,19 +58,27 @@ Mac'te sonraki seferlerde Finder'dan `baslat.command` dosyasına çift tıklaman
 
 > Gelir verisi yalnızca kanal YouTube İş Ortağı Programı'ndaysa gelir. Değilse gelir alanları boş kalır, gerisi çalışır.
 
-### 3. Yapay zekâ anahtarları
+### 3. Yapay zekâ bağlantıları (abonelik modu, API kredisi gerekmez)
 
-**Ayarlar** sayfasına gir. En az birini girmen yeterli:
+Uygulama Claude, ChatGPT ve Gemini işlerini bu bilgisayarda, **kendi hesabınla giriş yaptığın resmi araçlar** üzerinden yaptırır. Kullanım API kredisinden değil, aboneliğinin limitinden düşer. Terminal'de her biri için **bir kerelik** şunları yap:
 
-| | Nereden | Ücret |
+| | Kur | Giriş yap (bir kez) |
 |---|---|---|
-| **Gemini** | [aistudio.google.com](https://aistudio.google.com/apikey) → Get API key | **Ücretsiz katman var.** Günlük istek sınırı bu kullanım için yeter. Ücretsiz katmanda Google gönderilen verileri ürün geliştirmek için kullanabilir. |
-| **Claude** | [console.anthropic.com](https://console.anthropic.com/) → kredi yükle → API Keys | Kullandıkça öde. Bir senaryo taslağı birkaç sent tutar. Claude Pro aboneliği API'yi kapsamaz. |
-| **ChatGPT** | [platform.openai.com](https://platform.openai.com/api-keys) → kredi yükle → API key | Kullandıkça öde. ChatGPT Plus aboneliği API'yi kapsamaz. |
+| **Claude** (Claude Code) | `curl -fsSL https://claude.ai/install.sh \| bash` | `claude` yaz, açılınca `/login` ile Claude hesabına gir |
+| **ChatGPT** (Codex) | `brew install codex` (ya da `npm install -g @openai/codex`) | `codex login` → "Sign in with ChatGPT" |
+| **Gemini** (Gemini CLI) | `brew install gemini-cli` (ya da `npm install -g @google/gemini-cli`) | `gemini` yaz → "Login with Google" |
 
-Varsayılan olarak konu önerisi ve rapor **Gemini** ile, senaryo yazımı **Claude** ile yapılır. Bunu Ayarlar'dan değiştirebilirsin. Model adı boş bırakılırsa Claude için `claude-opus-5-5`, Gemini ve ChatGPT için hesabında açık olan en yeni model otomatik seçilir.
+`brew` komutu yoksa önce [brew.sh](https://brew.sh) adresindeki tek satırlık komutla Homebrew'u kur.
 
-Anahtarlar ve YouTube izni yalnızca bu bilgisayarda, `data/` klasöründe saklanır. Bu klasör git'e gönderilmez.
+Sonra uygulamada **Ayarlar → Yapay zekâ bağlantıları** bölümünde her birinin yanındaki **Test et**'e bas. "çalışıyor" mesajı geliyorsa hazırdır.
+
+- Senaryo kuralların her istekte gönderildiği için uzun senaryo oturumları abonelik limitini (özellikle Claude Pro'nun 5 saatlik limitini) daha hızlı doldurur. Limit dolarsa uygulama bunu söyler, bir süre sonra tekrar denersin.
+- Araçlar boş bir çalışma klasöründe, dosya yazma ve komut çalıştırma kapalıyken çağrılır. Sadece metin üretirler.
+- İstersen herhangi biri için **API** moduna geçip API anahtarı girebilirsin. Anahtarı aşağıdaki API anahtarları bölümüne gir. Bu modda ücret kullandıkça ödenir.
+
+Varsayılan olarak konu önerisi ve rapor **Gemini** ile, senaryo yazımı **Claude** ile yapılır. Bunu Ayarlar'dan değiştirebilirsin.
+
+YouTube izni (ve girersen API anahtarları) yalnızca bu bilgisayarda, `data/` klasöründe saklanır. Bu klasör git'e gönderilmez.
 
 ## Kullanım akışı
 
@@ -89,7 +97,7 @@ Anahtarlar ve YouTube izni yalnızca bu bilgisayarda, `data/` klasöründe sakla
 - Python (FastAPI + SQLite), arayüz düz HTML/JS (Chart.js, marked).
 - `app/youtube.py`: YouTube Data API v3 ve Analytics API v2.
 - `app/stats.py`: panel hesapları ve yapay zekâya verilen kanal özeti.
-- `app/llm.py`: Claude, Gemini ve ChatGPT bağlantıları.
+- `app/llm.py`: Claude, Gemini ve ChatGPT bağlantıları (abonelik modu: `claude -p`, `codex exec`, `gemini -p`; API modu: resmi SDK'lar).
 - `app/ai.py`: profil, konu önerisi, rapor ve senaryo atölyesi.
 - Shorts tespiti: Analytics'te içerik türü alanı (`creatorContentType`). Video bazında ise süreye ve `youtube.com/shorts/ID` adresine bakılır.
 
