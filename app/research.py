@@ -150,15 +150,17 @@ def ref_summary(per_channel_top: int = 15, per_channel_titles: int = 120) -> str
 
 # ---------------------------------------------------------------- YouTube araması
 
-def search(query: str, max_results: int = 20) -> list[dict]:
-    """Türkçe YouTube araması; uzun videolar, izlenme ve kanal ortalamasıyla. 7 gün önbellek."""
-    key = f"{query.strip().lower()}|{max_results}"
+def search(query: str, max_results: int = 20, lang: str = "tr") -> list[dict]:
+    """YouTube araması (lang="tr": Türkiye/Türkçe, "en": İngilizce, bölgesiz); uzun videolar, izlenme ve
+    kanal ortalamasıyla. 7 gün önbellek."""
+    key = f"{query.strip().lower()}|{max_results}" + ("" if lang == "tr" else f"|{lang}")
     hit = db.one("SELECT * FROM yt_search_cache WHERE query=?", (key,))
     if hit and not _old(hit["fetched_at"], SEARCH_TTL):
         return json.loads(hit["result"])
     api = _data_api()
+    loc = {"relevanceLanguage": "tr", "regionCode": "TR"} if lang == "tr" else {"relevanceLanguage": lang}
     items = api.search().list(part="snippet", q=query, type="video", maxResults=max_results,
-                              relevanceLanguage="tr", regionCode="TR", safeSearch="none").execute().get("items", [])
+                              safeSearch="none", **loc).execute().get("items", [])
     ids = [i["id"]["videoId"] for i in items if i.get("id", {}).get("videoId")]
     res = []
     if ids:
@@ -211,6 +213,46 @@ def gems(queries: list[str]) -> list[dict]:
     return sorted(out, key=lambda v: v["ratio"] or 0, reverse=True)[:25]
 
 
+FOREIGN_MIN_VIEWS = 300_000
+
+
+def foreign_gems(queries: list[str]) -> list[dict]:
+    """İngilizce YouTube'da çok tutmuş uzun videolar: Türkçede yapılmadıysa en iyi fırsat bunlar."""
+    cfg = settings()
+    seen, out = set(), []
+    for q in queries[:5]:
+        try:
+            rs = search(q, lang="en")
+        except Exception:  # noqa: BLE001
+            continue
+        for v in rs:
+            if v["id"] in seen or not v["long"] or is_turkish(v):
+                continue
+            seen.add(v["id"])
+            if v["views"] >= FOREIGN_MIN_VIEWS or (v["ratio"] and v["ratio"] >= cfg["gem_ratio"] and v["views"] >= 50_000):
+                out.append({**v, "query": q})
+    return sorted(out, key=lambda v: v["views"], reverse=True)[:30]
+
+
+def foreign_text(items: list[dict]) -> str:
+    if not items:
+        return ""
+    return ("YABANCIDA TUTMUŞ VİDEOLAR (İngilizce YouTube'dan gerçek rakamlar). En değerli öneri şu: yabancıda çok "
+            "izlenmiş ama Türkçe YouTube'da yapılmamış ya da son yıllarda büyük bir kanalda tutmamış hikâye. Bu "
+            "listedeki hikâyeleri öncelikle değerlendir (talimata ve elenenlere uyanları):\n"
+            + "\n".join(f"- \"{v['title']}\" | {v['channel']} | {_k(v['views'])} izlenme"
+                        + (f" | kanal ortalamasının {v['ratio']}x" if v.get("ratio") else "") + f" | {v['published']}"
+                        for v in items))
+
+
+def foreign_check(query_en: str) -> list[dict]:
+    """Konunun İngilizce YouTube'daki en çok izlenen uzun videoları."""
+    own = _own_channel_id()
+    rs = [v for v in search(query_en, max_results=10, lang="en")
+          if v["long"] and v["channel_id"] != own and not is_turkish(v)]
+    return sorted(rs, key=lambda v: v["views"], reverse=True)[:3]
+
+
 def gems_text(items: list[dict]) -> str:
     if not items:
         return ""
@@ -232,7 +274,7 @@ def is_turkish(v: dict) -> bool:
     return bool(TR_CHARS.search(t) or len(TR_WORDS.findall(t)) >= 2)
 
 
-def check_saturation(query: str) -> dict:
+def check_saturation(query: str, query_en: str | None = None) -> dict:
     """Konu YouTube'da ne kadar yapılmış. Ölçü Türkçe YouTube: son birkaç yılda bir Türkçe videoda sınırı
     geçmişse doymuş sayılır. Yabancıda çok izlenmiş olması iyi işarettir, eleme sebebi değildir."""
     cfg = settings()
@@ -246,7 +288,11 @@ def check_saturation(query: str) -> dict:
     old_big = [v for v in tr if v["views"] > cfg["max_views"] and v["published"] < since]
     gem = next((v for v in sorted(tr, key=lambda v: v["ratio"] or 0, reverse=True)
                 if v["ratio"] and v["ratio"] >= cfg["gem_ratio"] and v["views"] <= cfg["max_views"]), None)
-    return {"query": query, "max_views": tr[0]["views"] if tr else 0, "top": tr[:3], "foreign": foreign[:2],
+    if query_en:
+        seen = {v["id"] for v in foreign}
+        foreign = sorted(foreign + [v for v in foreign_check(query_en) if v["id"] not in seen],
+                         key=lambda v: v["views"], reverse=True)
+    return {"query": query, "max_views": tr[0]["views"] if tr else 0, "top": tr[:3], "foreign": foreign[:3],
             "gem": gem, "saturated": bool(recent_big), "blocker": recent_big[0] if recent_big else None,
             "old_big": old_big[0] if old_big else None}
 

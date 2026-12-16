@@ -118,37 +118,49 @@ def _parse_json_list(text: str) -> list[dict] | None:
 DATA_RULES = """UYGULAMANIN VERDİĞİ VERİLERİ NASIL KULLANACAKSIN
 - REFERANS KANALLAR ve FIRSAT VİDEOLARI listeleri YouTube'dan gerçek rakamlardır. Bir konunun Türkçe YouTube
   durumunu yazarken önce bunlara bak; listede yoksa ve emin değilsen "kontrol et" yaz. Rakam uydurma.
-- FIRSAT VİDEOLARI: kanalının normalinin çok üstünde tutmuş ama doymamış videolar; konunun potansiyelli olduğunu gösterir.
+- FIRSAT VİDEOLARI: Türkçe YouTube'da kanalının normalinin çok üstünde tutmuş ama doymamış videolar.
+- YABANCIDA TUTMUŞ VİDEOLAR: İngilizce YouTube'da çok izlenmiş hikâyeler. Asıl fırsat burada: yabancıda tutmuş,
+  Türkçede yapılmamış hikâye. Önerilerinin çoğu bu listeden ya da bu türden gelsin.
 - Kanalın kendi videolarını ve talimattaki yapılan/elenen listesini tekrar önerme. Kaldırılan ve beğenilmeyen
   önerilere benzeyen hiçbir şey önerme.
 - Her konu için "arama" alanına konuyu YouTube'da bulduracak 2-5 kelimelik arama yaz (karakterin adı + olayın
-  ana kelimesi). Uygulama her konuyu Türkçe YouTube'da arayacak ve son yıllarda çok izlenmiş olanları eleyecek.
+  ana kelimesi), "arama_en" alanına aynı aramanın İngilizcesini yaz. Uygulama her konuyu Türkçe YouTube'da arayıp
+  son yıllarda çok izlenmiş olanları eleyecek, İngilizce YouTube'da arayıp yabancıda ne kadar tuttuğunu gösterecek.
+
+SADECE UZUN VİDEO (kesin kural, talimatta aksi yazsa bile)
+- Kısa video (10-12 dk) konusu ÖNERME. Her konu ~20 dakikalık tam bir uzun video taşıyacak hikâye olmalı.
 
 PUAN VE DERİNLİK
 - "puan": 1-10 arası. İyi konu ölçütlerinin kaçını ne kadar güçlü karşıladığına göre dürüst ver; 8 ve üstü
   nadir olmalı. Zayıf konuya yüksek puan verme.
 - "malzeme_dk": Hikâyenin gerçek malzemesi kaç dakikalık bir videoyu sıkmadan doldurur? Sahne sayısı, dönemeçler
-  ve kaynak derinliğine göre tahmin et. Kısa video (10-12 dk) için bile malzeme en az {min_depth} dakikayı
-  dolduracak derinlikte olmalı; kısa video sığ hikâye demek değil, sıkı kurgu demek. {min_depth} dakikayı
+  ve kaynak derinliğine göre tahmin et. Malzeme en az {min_depth} dakikayı dolduracak derinlikte olmalı. {min_depth} dakikayı
   dolduramayacak, tek olaylık, birkaç cümlede biten konuları hiç yazma.
 - "sahneler": Hikâyenin sahne sahne iskeleti (kim olduğu, fikrin doğuşu, hazırlık, uygulama, büyüme, hata ya da
   ihanet, yakalanma ya da kaçış). Derinliği bununla kanıtla."""
 
 
-def _search_queries(provider: str, n: int = 6) -> list[str]:
-    """Fırsat avı için YouTube aramaları: profildeki listeden, yoksa yapay zekâdan."""
+def _search_queries(provider: str, n: int = 6) -> dict:
+    """Fırsat avı için YouTube aramaları: {"tr": [...], "en": [...]}. Türkçeler profildeki listeden ya da yapay
+    zekâdan; İngilizceler her zaman yapay zekâdan (nişin İngilizce YouTube'daki karşılığı)."""
     p = db.get_profile()
     own = [x.strip() for x in re.split(r"[,\n]", p.get("firsat_aramalari", "")) if x.strip()]
-    if own:
-        return own[:8]
-    if not p.get("nis", "").strip():
-        return []
+    nis = p.get("nis", "").strip()
+    if not nis and not own:
+        return {"tr": [], "en": []}
     r = llm.ask(provider, "Kısa ve net cevap ver. Sadece JSON.",
-                f"""Bu YouTube kanalının nişi:\n{p['nis']}\n\nBu nişte YouTube'da (Türkçe) fırsat videoları bulmak için
-{n} farklı arama ifadesi yaz. Her biri 2-4 kelime, nişin farklı bir köşesini tarasın, genel kelime değil
-(ör. "ünlü dolandırıcı hikayesi" gibi). Yanıt: ```json ["...", "..."]```""", search=False)
-    qs = _parse_json_list(r["text"]) or []
-    return [str(q) for q in qs if isinstance(q, str)][:n]
+                f"""Bu YouTube kanalının nişi:\n{nis or ', '.join(own)}\n
+Bu nişte fırsat videoları bulmak için YouTube arama ifadeleri yaz:
+- "tr": {n} Türkçe arama (Türkçe YouTube için)
+- "en": 5 İngilizce arama (İngilizce YouTube'da bu türde çok izlenmiş hikâyeleri bulmak için; ör. "man who
+  scammed a bank", "hacker who outsmarted", "con artist true story")
+Her biri 2-5 kelime, nişin farklı bir köşesini tarasın, genel kelime olmasın.
+Yanıt: ```json {{"tr": ["..."], "en": ["..."]}}```""", search=False)
+    data = _parse_json_obj(r["text"])
+    if not isinstance(data, dict):
+        data = {"tr": data if isinstance(data, list) else [], "en": []}
+    clean = lambda xs: [str(q) for q in (xs or []) if isinstance(q, str) and q.strip()]
+    return {"tr": own[:8] or clean(data.get("tr"))[:n], "en": clean(data.get("en"))[:5]}
 
 
 def _parse_json_obj(text: str):
@@ -183,8 +195,10 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
         except Exception as e:  # noqa: BLE001
             notes.append(f"Referans kanallar okunamadı: {e}")
         try:
-            gem_items = research.gems(_search_queries(provider))
+            qs = _search_queries(provider)
+            gem_items = research.gems(qs["tr"])
             research_text += "\n\n" + research.gems_text(gem_items)
+            research_text += "\n\n" + research.foreign_text(research.foreign_gems(qs["en"]))
         except Exception as e:  # noqa: BLE001
             notes.append(f"Fırsat araması yapılamadı: {e}")
     if "Bu varsayılan, genel bir taslak" in load_prompt("konu-editoru") and not db.get_profile().get("nis", "").strip():
@@ -228,14 +242,15 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
   "paket_kapak": "o başlıkla giden kapak: tek görüntüde ne var + üstündeki 2-4 kelimelik yazı (başlığı tekrar etmez)",
   "neden_izletir": "hangi son videoya benziyor ve neden",
   "zayif_yan": "elenen konulardaki risklerden biri var mı",
-  "sure": "Uzun (~20 dk)" ya da "Kısa (10-12 dk)",
+  "sure": "Uzun (~20 dk)",
   "turkce_durum": "Türkçe YouTube'da yapıldı mı, kim, ne kadar izlendi, ne zaman; emin değilsen 'kontrol et'",
   "kaynak": "Güçlü / Orta / Zayıf",
   "karar": "Yap / Açıyı değiştir" (Ele dediğin konuyu hiç yazma),
   "puan": 1-10,
   "malzeme_dk": sayı,
   "sahneler": ["sahne 1", "sahne 2", "..."],
-  "arama": "YouTube araması"
+  "arama": "YouTube araması (Türkçe)",
+  "arama_en": "aynı aramanın İngilizcesi"
 }}],
  "ozet": "En güçlü üç konu sırayla ve net önerin (Markdown, kısa)"}}"""
     r = llm.ask(provider, system, user, search=search)
@@ -246,6 +261,8 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
     kept, dropped, shallow = [], [], []
     for it in items:
         if not isinstance(it, dict):
+            continue
+        if str(it.get("karar", "")).strip().lower().startswith("ele") or "kısa" in str(it.get("sure", "")).lower():
             continue
         try:
             depth = float(it.get("malzeme_dk") or 0)
@@ -266,8 +283,6 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
             b = yt["blocker"]
             dropped.append(f"{it.get('baslik', '')} ({b['channel']}, {research._k(b['views'])}, {b['published'][:4]})")
             continue
-        if str(it.get("karar", "")).strip().lower().startswith("ele"):
-            continue
         it["_yt"] = yt
         kept.append(it)
 
@@ -279,6 +294,22 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
         return (not str(it.get("karar", "")).lower().startswith("yap"), -p)
     kept.sort(key=rank)
     kept = kept[:count]
+    for it in kept:  # yabancıdaki karşılığı: sadece gösterilecek konular için (kota)
+        q_en = str(it.get("arama_en") or it.get("arama") or "").strip()
+        if can_research and q_en:
+            try:
+                f = research.foreign_check(q_en)
+                y = it.get("_yt") or {"query": it.get("arama", ""), "top": [], "foreign": [], "gem": None,
+                                      "saturated": False, "blocker": None, "old_big": None, "max_views": 0}
+                seen = {v["id"] for v in y["foreign"]}
+                y["foreign"] = sorted(y["foreign"] + [v for v in f if v["id"] not in seen],
+                                      key=lambda v: v["views"], reverse=True)[:3]
+                y["query_en"] = q_en
+                it["_yt"] = y
+            except Exception as e:  # noqa: BLE001
+                if "quota" in str(e).lower():
+                    notes.append("YouTube günlük arama kotası doldu; yabancı kontrolü yarım kaldı.")
+                    can_research = False
 
     batch = uuid.uuid4().hex[:8]
     with db.tx() as c:
@@ -331,7 +362,7 @@ def check_topic(topic: str, provider: str | None = None) -> dict:
     yt_text = ""
     if not DEMO and youtube.is_connected():
         try:
-            y = research.check_saturation(topic)
+            y = research.check_saturation(topic, query_en=topic)
             lines = [f"- {v['title']} | {v['channel']} | {research._k(v['views'])} | {v['published']}" for v in y["top"]]
             lines += [f"- (yabancı) {v['title']} | {v['channel']} | {research._k(v['views'])}" for v in y["foreign"]]
             yt_text = "YOUTUBE'DA BU KONU (gerçek arama sonuçları):\n" + ("\n".join(lines) or "- Sonuç yok")
