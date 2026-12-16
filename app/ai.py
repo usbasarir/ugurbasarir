@@ -147,16 +147,17 @@ def _recent_examples(n: int = 10) -> str:
     """Kanalın yayındaki son uzun videoları: konu önerisinde örnek alınacak çizgi."""
     now = db.now_iso()
     vs = [v for v in stats.videos(ctype="long")
-          if (v.get("privacy") or "public") == "public" and v["published_at"] <= now][:n]
+          if v.get("privacy") == "public" and v["published_at"] <= now][:n]
     if not vs:
         return ""
     lines = [f"- {v['title']} | {v['published_at'][:10]} | {'~' if v['ev_estimated'] else ''}{v['ev']:,.0f} etkileşimli izlenme"
              .replace(",", ".") + (f" | kanal normalinin {v['outlier']}x" if v.get("outlier") else "") for v in vs]
-    return ("KANALIN YAYINDAKİ SON UZUN VİDEOLARI (yeniden eskiye) — ÖRNEK AL:\n"
-            "Kanal artık bu çizgide. Önereceğin her konu bu videolarla aynı ailede olmalı: aynı tür karakter, aynı tür "
-            "büyük güç, aynı tür cüretli ya da zekice yöntem, aynı ton. Daha eski ve farklı türdeki videolar örnek "
-            "değildir. Bu videoların konularını ve çok benzerlerini tekrar önerme; en çok tutanların neden tuttuğunu "
-            "\"neden izletir\" alanında kıyas olarak kullan.\n" + "\n".join(lines))
+    return ("KANALIN HERKESE AÇIK SON UZUN VİDEOLARI (yeniden eskiye) — ÖRNEKLERDEN BİRİ:\n"
+            "Bunlar kanalın şu anki çizgisinden örnekler; nasıl bir konunun bu kanala oturduğunu gösterir. Konu "
+            "seçerken bunları da hesaba kat ama sadece bunlara bağlı kalma: talimat, niş, fırsat ve yabancıda "
+            "tutmuş videolar da aynı derecede önemli; farklı karakter türleri ve farklı hikâyeler öner. Bu videoların "
+            "konularını tekrar önerme; en çok tutanları \"neden izletir\" alanında kıyas olarak kullanabilirsin.\n"
+            + "\n".join(lines))
 
 
 def _search_queries(provider: str, n: int = 6) -> dict:
