@@ -1,0 +1,117 @@
+"""Ayarlar ve dosya yolları.
+
+API anahtarları ve YouTube izinleri yalnızca bu bilgisayarda, data/ klasöründe tutulur.
+data/ klasörü git'e gönderilmez (.gitignore).
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA_DIR = Path(os.environ.get("KANAL_DATA_DIR", ROOT / "data"))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+PROMPTS_DIR = Path(__file__).resolve().parent / "prompts"
+WEB_DIR = ROOT / "web"
+
+SETTINGS_FILE = DATA_DIR / "settings.json"
+CLIENT_SECRET_FILE = DATA_DIR / "client_secret.json"
+TOKEN_FILE = DATA_DIR / "token.json"
+
+DEMO = os.environ.get("KANAL_DEMO") == "1"
+DB_FILE = DATA_DIR / ("demo.db" if DEMO else "kanal.db")
+
+DEFAULTS: dict = {
+    "anthropic_key": "",
+    "gemini_key": "",
+    "openai_key": "",
+    # Boş bırakılan model adları otomatik seçilir (Claude için claude-opus-5-5,
+    # Gemini ve ChatGPT için hesabınızda açık olan en yeni model).
+    "claude_model": "",
+    "gemini_model": "",
+    "openai_model": "",
+    # Hangi iş için varsayılan olarak hangi yapay zekâ kullanılsın
+    "topics_provider": "gemini",
+    "report_provider": "gemini",
+    "script_provider": "claude",
+    "gemini_search": True,
+}
+
+# Ortam değişkenleri (.env ya da terminal) dosyadaki boş değerlerin yerine geçer.
+ENV_KEYS = {
+    "anthropic_key": "ANTHROPIC_API_KEY",
+    "gemini_key": "GEMINI_API_KEY",
+    "openai_key": "OPENAI_API_KEY",
+}
+
+SECRET_FIELDS = ("anthropic_key", "gemini_key", "openai_key")
+
+_lock = threading.Lock()
+
+
+def _load_dotenv() -> None:
+    env_file = ROOT / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
+
+def load_settings() -> dict:
+    with _lock:
+        data = dict(DEFAULTS)
+        if SETTINGS_FILE.exists():
+            try:
+                data.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+            except json.JSONDecodeError:
+                pass
+        for field, env in ENV_KEYS.items():
+            if not data.get(field) and os.environ.get(env):
+                data[field] = os.environ[env]
+        return data
+
+
+def save_settings(changes: dict) -> dict:
+    with _lock:
+        current = dict(DEFAULTS)
+        if SETTINGS_FILE.exists():
+            try:
+                current.update(json.loads(SETTINGS_FILE.read_text(encoding="utf-8")))
+            except json.JSONDecodeError:
+                pass
+        for k, v in changes.items():
+            if k not in DEFAULTS:
+                continue
+            # Maskeli gösterilen anahtar geri gelirse değiştirme
+            if k in SECRET_FIELDS and isinstance(v, str) and v.startswith("••"):
+                continue
+            current[k] = v
+        SETTINGS_FILE.write_text(json.dumps(current, ensure_ascii=False, indent=2), encoding="utf-8")
+        try:
+            os.chmod(SETTINGS_FILE, 0o600)
+        except OSError:
+            pass
+    return load_settings()
+
+
+def public_settings() -> dict:
+    """Arayüze gönderilecek hâli: anahtarlar maskelenir."""
+    s = load_settings()
+    for f in SECRET_FIELDS:
+        v = s.get(f) or ""
+        s[f] = ("••••" + v[-4:]) if v else ""
+    return s
+
+
+def prompt(name: str) -> str:
+    return (PROMPTS_DIR / f"{name}.md").read_text(encoding="utf-8")

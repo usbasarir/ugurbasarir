@@ -1,0 +1,8 @@
+fastapi>=0.115
+uvicorn>=0.30
+apscheduler>=3.10,<4
+google-api-python-client>=2.130
+google-auth-oauthlib>=1.2
+anthropic>=2.22
+google-genai>=1.0
+openai>=1.60

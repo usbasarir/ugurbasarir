@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kanal Paneli</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/vendor/chart.umd.min.js"></script>
+<script src="/static/vendor/marked.umd.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="dot"></span><span id="ch-title">Kanal Paneli</span><span id="demo-badge" class="badge" hidden>DEMO VERİSİ</span></div>
+  <nav id="tabs">
+    <button data-tab="panel" class="active">Panel</button>
+    <button data-tab="videolar">Videolar</button>
+    <button data-tab="rapor">Rapor</button>
+    <button data-tab="konular">Konu önerisi</button>
+    <button data-tab="senaryo">Senaryo atölyesi</button>
+    <button data-tab="profil">Kanal profili</button>
+    <button data-tab="ayarlar">Ayarlar</button>
+  </nav>
+  <div id="sync-info" class="muted small"></div>
+</header>
+
+<main>
+<!-- PANEL -->
+<section id="tab-panel" class="tab active">
+  <div class="row between">
+    <h2>Genel bakış <span id="range-label" class="muted small"></span></h2>
+    <div class="seg" id="range-seg">
+      <button data-days="7">7 gün</button><button data-days="28" class="active">28 gün</button><button data-days="90">90 gün</button><button data-days="365">1 yıl</button>
+    </div>
+  </div>
+  <div id="setup-hint" class="card hint" hidden></div>
+  <div class="kpi-grid" id="kpis"></div>
+  <div class="grid2">
+    <div class="card"><div class="card-h"><h3>Günlük izlenme</h3><div class="seg small" id="daily-metric">
+      <button data-m="views" class="active">İzlenme</button><button data-m="engaged_views">Etkileşimli</button><button data-m="minutes_watched">İzlenme süresi</button></div></div>
+      <div class="legend"><span class="lg s1"></span>Shorts <span class="lg s2"></span>Uzun video</div>
+      <div class="chart"><canvas id="c-daily"></canvas></div></div>
+    <div class="card"><div class="card-h"><h3>Saatlik izlenme artışı <span class="muted small">son 72 saat, herkese açık sayaçtan</span></h3></div>
+      <div class="legend"><span class="lg s1"></span>Shorts <span class="lg s2"></span>Uzun video</div>
+      <div class="chart"><canvas id="c-hourly"></canvas></div>
+      <p class="muted small" id="hourly-empty" hidden>Saatlik grafik, uygulama birkaç saat çalıştıktan sonra dolmaya başlar.</p></div>
+  </div>
+  <div class="grid2">
+    <div class="card" id="rev-card"><div class="card-h"><h3>Günlük gelir (tahmini, $)</h3></div>
+      <div class="legend"><span class="lg s1"></span>Shorts <span class="lg s2"></span>Uzun video</div>
+      <div class="chart"><canvas id="c-rev"></canvas></div></div>
+    <div class="card"><div class="card-h"><h3>Son 60 günde en hızlı giden videolar</h3></div>
+      <table class="tbl" id="top-table"></table></div>
+  </div>
+</section>
+
+<!-- VİDEOLAR -->
+<section id="tab-videolar" class="tab">
+  <div class="row between">
+    <h2>Videolar</h2>
+    <div class="row gap">
+      <div class="seg" id="vtype"><button data-t="" class="active">Tümü</button><button data-t="short">Shorts</button><button data-t="long">Uzun</button></div>
+      <select id="vsort">
+        <option value="published">Yayın tarihi</option><option value="views">İzlenme</option>
+        <option value="outlier">Kat skoru (kanal medyanına göre)</option><option value="retention">İzlenme oranı</option>
+      </select>
+    </div>
+  </div>
+  <p class="muted small">Kat skoru: videonun izlenmesi ÷ aynı türdeki videolarının medyanı. 3x = normalin üç katı tuttu.</p>
+  <div class="card scroll"><table class="tbl" id="video-table"></table></div>
+</section>
+
+<!-- RAPOR -->
+<section id="tab-rapor" class="tab">
+  <div class="row between"><h2>Kanal raporu</h2>
+    <div class="row gap"><select class="prov" id="report-prov"></select><button class="primary" id="report-btn">Rapor oluştur</button></div></div>
+  <p class="muted small">Son 28 günün verisi, önceki 28 günle kıyası, en çok ve en az tutan videolar ve yayın saatleri yapay zekâya verilir. Rapor “nereleri geliştirebilirim” sorusuna veriyle cevap verir.</p>
+  <div id="reports"></div>
+</section>
+
+<!-- KONULAR -->
+<section id="tab-konular" class="tab">
+  <h2>Konu önerisi</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>Yeni konular öner</h3>
+      <div class="form">
+        <label>Yapay zekâ <select class="prov" id="t-prov"></select></label>
+        <label>Kaç tane <input type="number" id="t-count" value="8" min="1" max="20"></label>
+        <label>Format <select id="t-format"><option>karışık</option><option>sadece Shorts</option><option>sadece uzun video</option></select></label>
+        <label class="full">Ek istek (isteğe bağlı) <input id="t-extra" placeholder="ör. 90'larda geçen dolandırıcılık hikâyeleri"></label>
+        <label class="check"><input type="checkbox" id="t-search" checked> Gemini Google Arama'ya da baksın (gündem, başka kanallar)</label>
+      </div>
+      <button class="primary" id="t-btn">Konu öner</button>
+    </div>
+    <div class="card">
+      <h3>Bu konu nasıl? Kanalda yapıldı mı?</h3>
+      <div class="form">
+        <label>Yapay zekâ <select class="prov" id="c-prov"></select></label>
+        <label class="full">Konu fikri <textarea id="c-topic" rows="3" placeholder="ör. Eyfel Kulesi'ni hurdacılara satan adam"></textarea></label>
+      </div>
+      <button class="primary" id="c-btn">Değerlendir</button>
+      <div id="c-result" class="md"></div>
+    </div>
+  </div>
+  <p class="muted small">👍 / 👎 verdiğin her öneri bir sonraki istekte yapay zekâya geri verilir; öneriler zamanla senin zevkine oturur. 👎 verirken nedenini yazarsan daha hızlı öğrenir.</p>
+  <div id="topic-list"></div>
+</section>
+
+<!-- SENARYO -->
+<section id="tab-senaryo" class="tab">
+  <h2>Senaryo atölyesi</h2>
+  <div class="script-layout">
+    <aside class="card">
+      <h3>Yeni senaryo</h3>
+      <div class="form one">
+        <label>Konu <input id="s-title" placeholder="Konu ya da çalışma başlığı"></label>
+        <label>Format <select id="s-format"><option value="short">Shorts / Reels</option><option value="long">Uzun video</option></select></label>
+        <label>Yazan <select class="prov" id="s-prov"></select></label>
+        <label>Notlar, kaynaklar, sesli not dökümü <textarea id="s-notes" rows="6"></textarea></label>
+      </div>
+      <button class="primary" id="s-create">Taslak yaz</button>
+      <h3 class="mt">Senaryolar</h3>
+      <ul id="script-list" class="list"></ul>
+    </aside>
+    <div class="card" id="script-view">
+      <p class="muted">Soldan bir senaryo seç ya da yenisini başlat.</p>
+    </div>
+  </div>
+</section>
+
+<!-- PROFİL -->
+<section id="tab-profil" class="tab">
+  <div class="row between"><h2>Kanal profili</h2>
+    <div class="row gap"><select class="prov" id="p-prov"></select><button id="p-auto">Verilerden profil çıkar</button><button class="primary" id="p-save">Kaydet</button></div></div>
+  <p class="muted small">Bu sayfa uygulamanın “eğitimi”. Yazdıkların; konu önerisi, rapor ve senaryo yazımında her seferinde yapay zekâya verilir. Senaryo dili ve format kuralların (Shorts, uzun form, senaryo dili kılavuzları) ayrıca otomatik eklenir.</p>
+  <div id="profile-form" class="form one"></div>
+</section>
+
+<!-- AYARLAR -->
+<section id="tab-ayarlar" class="tab">
+  <h2>Ayarlar</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3>1. YouTube kanalı</h3>
+      <div id="yt-status" class="mb"></div>
+      <details id="cs-box"><summary>Google OAuth dosyasını ekle (client_secret.json)</summary>
+        <p class="muted small">README'deki adımlarla Google Cloud'da “Masaüstü uygulaması” türünde bir OAuth istemcisi oluşturup indirdiğin JSON dosyasının içeriğini buraya yapıştır.</p>
+        <textarea id="cs-json" rows="5" placeholder='{"installed": {...}}'></textarea>
+        <button id="cs-save">Kaydet</button>
+      </details>
+      <div class="row gap mt">
+        <button class="primary" id="yt-connect">YouTube'u bağla</button>
+        <button id="yt-sync">Verileri şimdi çek</button>
+        <button id="yt-disconnect" class="ghost">Bağlantıyı kes</button>
+      </div>
+      <p class="muted small">Bağlandıktan sonra uygulama açık kaldığı sürece her saat başı sayaçları, günde iki kez de günlük analiz verilerini kendisi çeker.</p>
+    </div>
+    <div class="card">
+      <h3>2. Yapay zekâ anahtarları</h3>
+      <div class="form one">
+        <label>Gemini API anahtarı <span class="muted small">(ücretsiz: aistudio.google.com → Get API key)</span><input id="k-gemini" type="password"></label>
+        <label>Claude API anahtarı <span class="muted small">(console.anthropic.com, kullandıkça öde)</span><input id="k-claude" type="password"></label>
+        <label>ChatGPT / OpenAI API anahtarı <span class="muted small">(platform.openai.com, kullandıkça öde)</span><input id="k-openai" type="password"></label>
+      </div>
+      <h3 class="mt">Varsayılanlar</h3>
+      <div class="form">
+        <label>Konu önerisi <select class="prov plain" id="d-topics"></select></label>
+        <label>Rapor <select class="prov plain" id="d-report"></select></label>
+        <label>Senaryo yazımı <select class="prov plain" id="d-script"></select></label>
+        <label class="check full"><input type="checkbox" id="d-search"> Gemini konu önerirken Google Arama kullansın</label>
+      </div>
+      <details><summary>Model seçimi (boş bırakılırsa otomatik)</summary>
+        <div class="form one">
+          <label>Claude modeli <input id="m-claude" placeholder="claude-opus-5-5"></label>
+          <label>Gemini modeli <input id="m-gemini" placeholder="otomatik: en yeni Gemini" list="ml-gemini"><datalist id="ml-gemini"></datalist></label>
+          <label>ChatGPT modeli <input id="m-openai" placeholder="otomatik: en yeni GPT" list="ml-openai"><datalist id="ml-openai"></datalist></label>
+        </div>
+        <button id="m-list">Hesabımdaki modelleri listele</button>
+      </details>
+      <button class="primary mt" id="k-save">Kaydet</button>
+    </div>
+  </div>
+</section>
+</main>
+
+<div id="busy" hidden><div class="spinner"></div><div id="busy-text">Çalışıyor…</div></div>
+<div id="toast" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

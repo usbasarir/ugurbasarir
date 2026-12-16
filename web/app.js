@@ -1,0 +1,426 @@
+/* Kanal Paneli arayüzü */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+marked.use({ renderer: { html: (t) => esc(t.text ?? t) } });
+const md = (s) => marked.parse(s || "");
+const nf = new Intl.NumberFormat("tr-TR");
+const fmt = (n, d = 0) => (n == null || isNaN(n) ? "–" : new Intl.NumberFormat("tr-TR", { maximumFractionDigits: d, minimumFractionDigits: d }).format(n));
+const compact = (n) => (n == null ? "–" : new Intl.NumberFormat("tr-TR", { notation: "compact", maximumFractionDigits: 1 }).format(n));
+const PROV = { gemini: "Gemini", claude: "Claude", openai: "ChatGPT" };
+const TYPE = { short: "Shorts", long: "Uzun", live: "Canlı", other: "Diğer" };
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+let STATE = { status: null, settings: null, days: 28, dailyMetric: "views", dash: null, script: null, version: null };
+const charts = {};
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
+    body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || `Hata (${r.status})`);
+  return data;
+}
+function toast(msg, ok = false) {
+  const t = $("#toast"); t.textContent = msg; t.className = ok ? "ok" : ""; t.hidden = false;
+  clearTimeout(t._h); t._h = setTimeout(() => (t.hidden = true), ok ? 3000 : 8000);
+}
+async function busy(text, fn) {
+  $("#busy-text").textContent = text; $("#busy").hidden = false;
+  try { return await fn(); } catch (e) { toast(e.message); throw e; } finally { $("#busy").hidden = true; }
+}
+
+/* ---------------------------------------------------------------- sekmeler */
+$$("#tabs button").forEach((b) => b.addEventListener("click", () => showTab(b.dataset.tab)));
+function showTab(name) {
+  $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + name));
+  if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
+  ({ panel: loadDashboard, videolar: loadVideos, rapor: loadReports, konular: loadTopics,
+     senaryo: loadScripts, profil: loadProfile, ayarlar: loadSettings })[name]?.();
+}
+
+/* ---------------------------------------------------------------- durum */
+async function loadStatus() {
+  const s = (STATE.status = await api("/api/status"));
+  $("#ch-title").textContent = s.channel?.title || "Kanal Paneli";
+  $("#demo-badge").hidden = !s.demo;
+  const h = s.last_sync.hourly, d = s.last_sync.daily;
+  const when = (x) => (x ? new Date(x.ts).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) + (x.ok ? "" : " ⚠") : "–");
+  $("#sync-info").textContent = `Saatlik: ${when(h)} · Günlük: ${when(d)}`;
+  const hint = $("#setup-hint");
+  const steps = [];
+  if (!s.demo && !s.youtube.connected) steps.push("YouTube kanalını bağla");
+  if (!Object.values(s.providers).some(Boolean)) steps.push("en az bir yapay zekâ anahtarı gir (Gemini ücretsiz)");
+  hint.hidden = !steps.length;
+  hint.innerHTML = `Başlamak için <a href="#ayarlar" onclick="showTab('ayarlar')">Ayarlar</a> sayfasından: ${steps.join(", ")}.`;
+  fillProviderSelects();
+}
+function fillProviderSelects() {
+  const set = STATE.settings, conf = STATE.status?.providers || {};
+  const defaults = { "report-prov": "report_provider", "t-prov": "topics_provider", "c-prov": "topics_provider",
+    "p-prov": "topics_provider", "s-prov": "script_provider", "d-topics": "topics_provider",
+    "d-report": "report_provider", "d-script": "script_provider" };
+  $$("select.prov").forEach((sel) => {
+    const cur = sel.value || (set && set[defaults[sel.id]]) || "gemini";
+    sel.innerHTML = Object.entries(PROV).map(([k, v]) =>
+      `<option value="${k}" ${k === cur ? "selected" : ""}>${v}${sel.classList.contains("plain") || conf[k] ? "" : " (anahtar yok)"}</option>`).join("");
+  });
+}
+
+/* ---------------------------------------------------------------- panel */
+$$("#range-seg button").forEach((b) => b.addEventListener("click", () => {
+  $$("#range-seg button").forEach((x) => x.classList.toggle("active", x === b));
+  STATE.days = +b.dataset.days; loadDashboard();
+}));
+$$("#daily-metric button").forEach((b) => b.addEventListener("click", () => {
+  $$("#daily-metric button").forEach((x) => x.classList.toggle("active", x === b));
+  STATE.dailyMetric = b.dataset.m; drawDaily();
+}));
+
+async function loadDashboard() {
+  const d = (STATE.dash = await api(`/api/dashboard?days=${STATE.days}`));
+  $("#range-label").textContent = `${d.range.start} – ${d.range.end} · önceki ${d.range.days} günle kıyas`;
+  drawKpis(d); drawDaily(); drawHourly(d.hourly); drawRevenue(d);
+  $("#top-table").innerHTML = `<tr><th>Video</th><th>Tür</th><th class="num">Günlük ort.</th><th class="num">Toplam</th></tr>` +
+    d.top.filter((v) => v.views_per_day >= 0 && v.age_days <= 60).slice(0, 8).map((v) =>
+      `<tr><td>${esc(v.title)}</td><td><span class="pill ${v.content_type}">${TYPE[v.content_type]}</span></td>
+       <td class="num">${fmt(v.views_per_day)}</td><td class="num">${fmt(v.public_views)}</td></tr>`).join("");
+}
+
+function drawKpis(d) {
+  const cols = [
+    ["İzlenme", (r) => r.v], ["Etkileşimli izlenme", (r) => r.ev], ["İzlenme süresi (saat)", (r) => (r.mw ?? 0) / 60],
+    ["Ort. izlenme oranı", (r) => r.avp, (v) => "%" + fmt(v, 1)], ["Abone (net)", (r) => (r.sg ?? 0) - (r.sl ?? 0)],
+    ["Tahmini gelir", (r) => r.rev, (v) => "$" + fmt(v, 2)], ["RPM", (r) => r.rpm, (v) => "$" + fmt(v, 2)],
+  ];
+  let html = `<div></div>` + cols.map((c) => `<div class="h">${c[0]}</div>`).join("");
+  for (const [t, label] of [["short", "Shorts"], ["long", "Uzun video"]]) {
+    const c = d.current[t] || {}, p = d.previous[t] || {};
+    html += `<div class="rowh"><span class="lg ${t === "short" ? "s1" : "s2"}"></span>${label}</div>`;
+    for (const [, get, f] of cols) {
+      const v = get(c), pv = get(p);
+      const ch = v != null && pv ? ((v - pv) / Math.abs(pv)) * 100 : null;
+      html += `<div><div class="v">${v == null ? "–" : f ? f(v) : compact(v)}</div>
+        <div class="d ${ch == null ? "muted" : ch >= 0 ? "up" : "down"}">${ch == null ? "&nbsp;" : (ch >= 0 ? "▲ " : "▼ ") + fmt(Math.abs(ch), 0) + "%"}</div></div>`;
+    }
+  }
+  if (d.current.all) {
+    const a = d.current.all;
+    html += `<div class="rowh">Toplam</div>` + cols.map((c, i) => `<div>${i === 5 ? `<div class="v">$${fmt(a.rev, 2)}</div>` : i === 6 ? `<div class="v">$${fmt(a.rpm, 2)}</div>` : ""}</div>`).join("");
+  }
+  $("#kpis").innerHTML = html;
+}
+
+function baseOpts(yFmt = compact) {
+  const grid = "#2a2a2a", txt = css("--text-secondary");
+  return {
+    responsive: true, maintainAspectRatio: false, animation: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: { legend: { display: false },
+      tooltip: { backgroundColor: "#222", borderColor: "#444", borderWidth: 1, titleColor: "#efefef", bodyColor: "#efefef",
+        callbacks: { label: (c) => ` ${c.dataset.label}: ${yFmt(c.parsed.y)}` } } },
+    scales: { x: { grid: { display: false }, ticks: { color: txt, maxRotation: 0, autoSkipPadding: 16 }, border: { color: grid } },
+              y: { grid: { color: grid }, ticks: { color: txt, callback: (v) => yFmt(v) }, border: { display: false }, beginAtZero: true } },
+  };
+}
+function chart(id, cfg) { charts[id]?.destroy(); charts[id] = new Chart($("#" + id), cfg); }
+const series = (rows, type, key, keyFn) => {
+  const m = new Map(rows.filter((r) => r.content_type === type || r.t === type).map((r) => [keyFn(r), r[key]]));
+  return m;
+};
+
+function drawDaily() {
+  const d = STATE.dash; if (!d) return;
+  const m = STATE.dailyMetric;
+  const dates = [...new Set(d.daily.map((r) => r.date))].sort();
+  const conv = m === "minutes_watched" ? (v) => (v == null ? null : v / 60) : (v) => v;
+  const ds = [["short", "Shorts", "--series-1"], ["long", "Uzun video", "--series-2"]].map(([t, label, col]) => {
+    const s = series(d.daily, t, m, (r) => r.date);
+    return { label, data: dates.map((x) => conv(s.get(x) ?? null)), borderColor: css(col), backgroundColor: css(col),
+      borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25 };
+  });
+  chart("c-daily", { type: "line", data: { labels: dates.map((x) => x.slice(5).split("-").reverse().join(".")), datasets: ds },
+    options: baseOpts(m === "minutes_watched" ? (v) => compact(v) + " sa" : compact) });
+}
+
+function drawHourly(rows) {
+  const hours = [...new Set(rows.map((r) => r.ts))].sort();
+  $("#hourly-empty").hidden = hours.length > 1;
+  const lab = hours.map((ts) => { const d = new Date(ts); return d.toLocaleString("tr-TR", { weekday: "short", hour: "2-digit", minute: "2-digit" }); });
+  const ds = [["short", "Shorts", "--series-1"], ["long", "Uzun video", "--series-2"]].map(([t, label, col]) => {
+    const s = series(rows, t, "views", (r) => r.ts);
+    return { label, data: hours.map((h) => s.get(h) ?? 0), backgroundColor: css(col), borderColor: css("--surface-1"),
+      borderWidth: { top: 2 }, borderRadius: 4, borderSkipped: "bottom", stack: "a", barPercentage: 0.9, categoryPercentage: 0.9 };
+  });
+  const o = baseOpts(); o.scales.x.stacked = true; o.scales.y.stacked = true;
+  chart("c-hourly", { type: "bar", data: { labels: lab, datasets: ds }, options: o });
+}
+
+function drawRevenue(d) {
+  $("#rev-card").hidden = !d.has_revenue;
+  if (!d.has_revenue) return;
+  const dates = [...new Set(d.revenue.map((r) => r.date))].sort();
+  const types = [...new Set(d.revenue.map((r) => r.content_type))];
+  const defs = types.includes("short") ? [["short", "Shorts", "--series-1"], ["long", "Uzun video", "--series-2"]] : [["all", "Toplam", "--series-1"]];
+  const ds = defs.map(([t, label, col]) => {
+    const s = series(d.revenue, t, "revenue", (r) => r.date);
+    return { label, data: dates.map((x) => s.get(x) ?? null), borderColor: css(col), backgroundColor: css(col),
+      borderWidth: 2, pointRadius: 0, pointHoverRadius: 4, tension: 0.25 };
+  });
+  chart("c-rev", { type: "line", data: { labels: dates.map((x) => x.slice(5).split("-").reverse().join(".")), datasets: ds },
+    options: baseOpts((v) => "$" + fmt(v, v < 10 ? 2 : 0)) });
+}
+
+/* ---------------------------------------------------------------- videolar */
+let vType = "";
+$$("#vtype button").forEach((b) => b.addEventListener("click", () => {
+  $$("#vtype button").forEach((x) => x.classList.toggle("active", x === b)); vType = b.dataset.t; loadVideos();
+}));
+$("#vsort").addEventListener("change", loadVideos);
+async function loadVideos() {
+  const vs = await api(`/api/videos?sort=${$("#vsort").value}${vType ? "&type=" + vType : ""}`);
+  $("#video-table").innerHTML = `<tr><th>Video</th><th>Tür</th><th>Yayın</th><th class="num">İzlenme</th><th class="num">Etkileşimli</th>
+    <th class="num">İzlenme oranı</th><th class="num">Ort. süre</th><th class="num">Beğeni %</th><th class="num">Yorum</th><th class="num">Paylaşım</th>
+    <th class="num">Abone</th><th class="num">Gelir</th><th class="num">Kat skoru</th></tr>` +
+    vs.map((v) => `<tr><td><a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a></td>
+      <td><span class="pill ${v.content_type}">${TYPE[v.content_type] || v.content_type}</span></td>
+      <td>${new Date(v.published_at).toLocaleDateString("tr-TR")}</td>
+      <td class="num">${fmt(v.public_views)}</td><td class="num">${fmt(v.engaged_views)}</td>
+      <td class="num">${v.avg_view_pct == null ? "–" : "%" + fmt(v.avg_view_pct, 0)}</td>
+      <td class="num">${v.avg_view_duration == null ? "–" : fmt(v.avg_view_duration) + " sn"}</td>
+      <td class="num">${fmt(v.like_rate, 1)}</td><td class="num">${fmt(v.comments)}</td><td class="num">${fmt(v.shares)}</td>
+      <td class="num">${fmt(v.subs_gained)}</td><td class="num">${v.revenue == null ? "–" : "$" + fmt(v.revenue, 2)}</td>
+      <td class="num">${v.outlier == null ? "–" : `<b class="${v.outlier >= 2 ? "up" : v.outlier < 0.5 ? "down" : ""}">${fmt(v.outlier, 1)}x</b>`}</td></tr>`).join("");
+}
+
+/* ---------------------------------------------------------------- rapor */
+$("#report-btn").addEventListener("click", async () => {
+  const p = $("#report-prov").value;
+  await busy(`${PROV[p]} kanal raporunu yazıyor… (1-2 dakika sürebilir)`, () => api("/api/report", { method: "POST", body: { provider: p } }));
+  loadReports();
+});
+async function loadReports() {
+  const rs = await api("/api/reports");
+  $("#reports").innerHTML = rs.length ? rs.map((r) => `<div class="card report"><div class="meta">${new Date(r.created_at).toLocaleString("tr-TR")} · ${esc(r.provider)}</div>
+    <div class="md">${md(r.content)}</div></div>`).join("") : `<p class="muted">Henüz rapor yok.</p>`;
+}
+
+/* ---------------------------------------------------------------- konular */
+$("#t-btn").addEventListener("click", async () => {
+  const p = $("#t-prov").value;
+  const r = await busy(`${PROV[p]} konu arıyor…`, () => api("/api/topics/suggest", { method: "POST", body: {
+    provider: p, count: +$("#t-count").value, format: $("#t-format").value, extra: $("#t-extra").value, search: $("#t-search").checked } }));
+  if (r.raw) { $("#c-result").innerHTML = md(r.raw); toast("Yanıt liste biçiminde gelmedi; sağdaki kutuda gösterildi."); }
+  loadTopics();
+});
+$("#c-btn").addEventListener("click", async () => {
+  const topic = $("#c-topic").value.trim(); if (!topic) return;
+  const p = $("#c-prov").value;
+  const r = await busy(`${PROV[p]} konuyu değerlendiriyor…`, () => api("/api/topics/check", { method: "POST", body: { topic, provider: p } }));
+  $("#c-result").innerHTML = `<div class="meta mt">${esc(r.model)}</div>` + md(r.text);
+});
+async function loadTopics() {
+  const ts = await api("/api/topics");
+  let html = "", lastBatch = null;
+  for (const t of ts) {
+    if (t.batch_id !== lastBatch) { html += `<div class="batch-h">${new Date(t.created_at).toLocaleString("tr-TR")} · ${esc(t.provider)}</div>`; lastBatch = t.batch_id; }
+    html += `<div class="card topic" data-id="${t.id}">
+      <div class="t">${esc(t.title)} <span class="pill ${/shorts/i.test(t.format) ? "short" : "long"}">${esc(t.format)}</span></div>
+      <div class="actions">
+        <div class="row gap"><button class="icon ${t.vote > 0 ? "on" : ""}" data-v="1">👍</button><button class="icon ${t.vote < 0 ? "off" : ""}" data-v="-1">👎</button></div>
+        <input class="note" placeholder="Not / neden (isteğe bağlı)" value="${esc(t.note || "")}">
+        <button class="small to-script">Senaryoya dönüştür</button>
+      </div>
+      ${t.hook ? `<div class="hook">“${esc(t.hook)}”</div>` : ""}
+      <div><b>Neden:</b> ${esc(t.reason)}</div>
+      ${t.kanit ? `<div class="muted"><b>Kanıt:</b> ${esc(t.kanit)}</div>` : ""}
+      ${t.risk ? `<div class="muted"><b>Risk:</b> ${esc(t.risk)}</div>` : ""}
+    </div>`;
+  }
+  $("#topic-list").innerHTML = html || `<p class="muted">Henüz öneri yok.</p>`;
+  $$("#topic-list .topic").forEach((el) => {
+    const id = el.dataset.id, t = ts.find((x) => String(x.id) === id);
+    const send = async (vote) => { await api(`/api/topics/${id}/vote`, { method: "POST", body: { vote, note: $(".note", el).value } }); };
+    $$("button[data-v]", el).forEach((b) => b.addEventListener("click", async () => {
+      const v = +b.dataset.v; const cur = b.classList.contains("on") || b.classList.contains("off");
+      await send(cur ? 0 : v);
+      $$("button[data-v]", el).forEach((x) => x.classList.remove("on", "off"));
+      if (!cur) b.classList.add(v > 0 ? "on" : "off");
+    }));
+    $(".note", el).addEventListener("change", () => {
+      const v = $("button.on", el) ? 1 : $("button.off", el) ? -1 : 0; send(v);
+    });
+    $(".to-script", el).addEventListener("click", () => {
+      $("#s-title").value = t.title;
+      $("#s-format").value = /shorts/i.test(t.format) ? "short" : "long";
+      $("#s-notes").value = [t.hook && "Önerilen hook: " + t.hook, t.reason && "Neden: " + t.reason, t.kanit && "Kanıt: " + t.kanit].filter(Boolean).join("\n");
+      showTab("senaryo");
+    });
+  });
+}
+
+/* ---------------------------------------------------------------- senaryo */
+$("#s-create").addEventListener("click", async () => {
+  const title = $("#s-title").value.trim(); if (!title) return toast("Konu yaz.");
+  const p = $("#s-prov").value;
+  const s = await busy(`${PROV[p]} taslağı yazıyor… (1-3 dakika sürebilir)`, () => api("/api/scripts", { method: "POST", body: {
+    title, format: $("#s-format").value, notes: $("#s-notes").value, provider: p } }));
+  $("#s-title").value = ""; $("#s-notes").value = "";
+  STATE.version = null; await loadScripts(); renderScript(s);
+});
+async function loadScripts() {
+  const ss = await api("/api/scripts");
+  $("#script-list").innerHTML = ss.map((s) => `<li data-id="${s.id}" class="${STATE.script?.id === s.id ? "active" : ""}">
+    <div>${esc(s.title)}</div><div class="muted small">${s.format === "short" ? "Shorts" : "Uzun"} · ${s.n} sürüm · ${new Date(s.updated_at).toLocaleDateString("tr-TR")}</div></li>`).join("")
+    || `<li class="muted">Henüz senaryo yok.</li>`;
+  $$("#script-list li[data-id]").forEach((li) => li.addEventListener("click", async () => {
+    STATE.version = null; renderScript(await api(`/api/scripts/${li.dataset.id}`));
+  }));
+}
+const KIND = { draft: "Taslak", review: "İnceleme", merge: "Birleştirme", edit: "Düzeltme", manual: "Elle" };
+function renderScript(s, versionId) {
+  STATE.script = s;
+  const vs = s.versions;
+  const main = vs.filter((v) => v.kind !== "review");
+  const cur = vs.find((v) => v.id === (versionId || STATE.version)) || main[main.length - 1] || vs[vs.length - 1];
+  STATE.version = cur.id;
+  const baseId = cur.kind === "review" ? cur.parent_id : cur.id;
+  const reviews = vs.filter((v) => v.kind === "review" && v.parent_id === baseId);
+  $$("#script-list li").forEach((li) => li.classList.toggle("active", li.dataset.id == s.id));
+  $("#script-view").innerHTML = `
+    <div class="row between"><h3>${esc(s.title)} <span class="pill ${s.format}">${s.format === "short" ? "Shorts" : "Uzun"}</span></h3>
+      <button class="ghost small" id="s-del">Sil</button></div>
+    <div class="versions">${vs.map((v, i) => `<button data-v="${v.id}" class="${v.id === cur.id ? "active" : ""} kind-${v.kind}" title="${esc(v.instruction || "")}">
+      v${i + 1} · ${KIND[v.kind] || v.kind} · ${esc(shortModel(v.provider))}</button>`).join("")}</div>
+    <div class="meta">${esc(cur.instruction || "")} · ${new Date(cur.created_at).toLocaleString("tr-TR")}</div>
+    <div class="toolbar">
+      <div><h4>1. İncelet</h4>
+        <label><input type="checkbox" value="gemini" class="rv" checked> Gemini</label>
+        <label><input type="checkbox" value="openai" class="rv" checked> ChatGPT</label>
+        <label><input type="checkbox" value="claude" class="rv"> Claude</label>
+        <input id="rv-focus" placeholder="Odak (ör. hook, tempo, son vuruş)">
+        <button id="rv-btn">Seçili sürümü incelet</button></div>
+      <div><h4>2. İncelemeleri birleştir</h4>
+        ${reviews.length ? reviews.map((r) => `<label><input type="checkbox" class="mg" value="${r.id}" checked> ${esc(shortModel(r.provider))} incelemesi</label>`).join("")
+          : `<span class="muted small">Önce bu sürümü incelet.</span>`}
+        <select class="prov" id="mg-prov"></select>
+        <input id="mg-ins" placeholder="Ek talimat (isteğe bağlı)">
+        <button id="mg-btn" ${reviews.length ? "" : "disabled"}>Yeni sürüm yaz</button></div>
+      <div><h4>3. Talimatla düzelt</h4>
+        <textarea id="ed-ins" rows="3" placeholder="ör. Hook'u daha iddialı yap, ikinci paragrafı kısalt"></textarea>
+        <select class="prov" id="ed-prov"></select>
+        <button id="ed-btn">Uygula</button></div>
+    </div>
+    <div class="row between"><span class="muted small">${cur.kind === "review" ? "Bu bir inceleme; birleştirmek için 2. adımı kullan." : ""}</span>
+      <div class="row gap"><button class="small" id="copy-btn">Kopyala</button><button class="small" id="man-btn">Elle düzenle</button></div></div>
+    <div class="script-body md" id="s-body">${md(cur.content)}</div>`;
+  fillProviderSelects();
+  $("#mg-prov").value = STATE.settings?.script_provider || "claude";
+  $("#ed-prov").value = STATE.settings?.script_provider || "claude";
+  $$(".versions button").forEach((b) => b.addEventListener("click", () => renderScript(s, +b.dataset.v)));
+  $("#s-del").onclick = async () => { if (!confirm("Senaryo ve tüm sürümleri silinsin mi?")) return;
+    await api(`/api/scripts/${s.id}`, { method: "DELETE" }); STATE.script = null; $("#script-view").innerHTML = ""; loadScripts(); };
+  $("#copy-btn").onclick = () => { navigator.clipboard.writeText(cur.content); toast("Kopyalandı", true); };
+  $("#man-btn").onclick = () => {
+    $("#s-body").innerHTML = `<textarea id="man-text">${esc(cur.content)}</textarea>`;
+    $("#man-btn").textContent = "Kaydet";
+    $("#man-btn").onclick = async () => { const r = await api(`/api/scripts/${s.id}/manual`, { method: "POST", body: { version_id: cur.id, content: $("#man-text").value } });
+      STATE.version = null; renderScript(r.script); loadScripts(); };
+  };
+  $("#rv-btn").onclick = async () => {
+    const providers = $$(".rv:checked").map((x) => x.value); if (!providers.length) return;
+    const r = await busy(`${providers.map((p) => PROV[p]).join(", ")} senaryoyu inceliyor…`, () => api(`/api/scripts/${s.id}/review`,
+      { method: "POST", body: { version_id: baseId, providers, focus: $("#rv-focus").value } }));
+    Object.entries(r.errors || {}).forEach(([p, e]) => toast(`${PROV[p]}: ${e}`));
+    renderScript(r.script, baseId); loadScripts();
+  };
+  $("#mg-btn").onclick = async () => {
+    const ids = $$(".mg:checked").map((x) => +x.value); const p = $("#mg-prov").value;
+    const r = await busy(`${PROV[p]} incelemeleri birleştirip yeni sürümü yazıyor…`, () => api(`/api/scripts/${s.id}/merge`,
+      { method: "POST", body: { version_id: baseId, review_ids: ids, provider: p, instruction: $("#mg-ins").value } }));
+    STATE.version = null; renderScript(r.script); loadScripts();
+  };
+  $("#ed-btn").onclick = async () => {
+    const ins = $("#ed-ins").value.trim(); if (!ins) return; const p = $("#ed-prov").value;
+    const r = await busy(`${PROV[p]} düzeltiyor…`, () => api(`/api/scripts/${s.id}/edit`,
+      { method: "POST", body: { version_id: baseId, instruction: ins, provider: p } }));
+    STATE.version = null; renderScript(r.script); loadScripts();
+  };
+}
+const shortModel = (m) => (m || "").replace(/^models\//, "");
+
+/* ---------------------------------------------------------------- profil */
+async function loadProfile() {
+  const p = await api("/api/profile");
+  $("#profile-form").innerHTML = Object.entries(p.fields).map(([k, label]) =>
+    `<label>${esc(label)}<textarea data-k="${k}" rows="${k === "otomatik" ? 10 : 3}">${esc(p.values[k] || "")}</textarea></label>`).join("");
+}
+$("#p-save").addEventListener("click", async () => {
+  const body = {}; $$("#profile-form textarea").forEach((t) => (body[t.dataset.k] = t.value));
+  await api("/api/profile", { method: "POST", body }); toast("Profil kaydedildi", true);
+});
+$("#p-auto").addEventListener("click", async () => {
+  const body = {}; $$("#profile-form textarea").forEach((t) => (body[t.dataset.k] = t.value));
+  await api("/api/profile", { method: "POST", body });
+  const p = $("#p-prov").value;
+  await busy(`${PROV[p]} kanal verilerini inceliyor…`, () => api("/api/profile/auto", { method: "POST", body: { provider: p } }));
+  loadProfile(); toast("Verilerden çıkan profil yazıldı; kontrol edip düzeltebilirsin.", true);
+});
+
+/* ---------------------------------------------------------------- ayarlar */
+async function loadSettings() {
+  const s = (STATE.settings = await api("/api/settings"));
+  $("#k-gemini").value = s.gemini_key; $("#k-claude").value = s.anthropic_key; $("#k-openai").value = s.openai_key;
+  $("#m-claude").value = s.claude_model; $("#m-gemini").value = s.gemini_model; $("#m-openai").value = s.openai_model;
+  $("#d-search").checked = !!s.gemini_search; $("#t-search").checked = !!s.gemini_search;
+  fillProviderSelects();
+  $("#d-topics").value = s.topics_provider; $("#d-report").value = s.report_provider; $("#d-script").value = s.script_provider;
+  const y = STATE.status?.youtube || {};
+  $("#yt-status").innerHTML = STATE.status?.demo ? `<span class="badge">Demo modu: gerçek kanal bağlanmaz</span>` :
+    y.connected ? `✅ Bağlı: <b>${esc(STATE.status.channel?.title || "kanal")}</b> · ${nf.format(STATE.status.video_count)} video`
+    : y.running ? "⏳ Tarayıcıda Google izin ekranı açıldı, onay bekleniyor…"
+    : y.has_client_secret ? "OAuth dosyası hazır. “YouTube'u bağla”ya bas." : "Önce OAuth dosyasını ekle (aşağıda).";
+  if (y.error) $("#yt-status").innerHTML += `<div class="down small">${esc(y.error)}</div>`;
+  $("#cs-box").open = !y.has_client_secret && !STATE.status?.demo;
+}
+$("#k-save").addEventListener("click", async () => {
+  STATE.settings = await api("/api/settings", { method: "POST", body: {
+    gemini_key: $("#k-gemini").value.trim(), anthropic_key: $("#k-claude").value.trim(), openai_key: $("#k-openai").value.trim(),
+    claude_model: $("#m-claude").value.trim(), gemini_model: $("#m-gemini").value.trim(), openai_model: $("#m-openai").value.trim(),
+    topics_provider: $("#d-topics").value, report_provider: $("#d-report").value, script_provider: $("#d-script").value,
+    gemini_search: $("#d-search").checked } });
+  await loadStatus(); loadSettings(); toast("Kaydedildi", true);
+});
+$("#m-list").addEventListener("click", async () => {
+  for (const p of ["gemini", "openai"]) {
+    try { const r = await api(`/api/models/${p}`); $("#ml-" + p).innerHTML = r.models.map((m) => `<option value="${esc(m)}">`).join("");
+      if (r.models.length) toast(`${PROV[p]}: ${r.models.length} model bulundu, kutuya tıklayıp seçebilirsin.`, true); }
+    catch (e) { toast(`${PROV[p]}: ${e.message}`); }
+  }
+});
+$("#cs-save").addEventListener("click", async () => {
+  await api("/api/settings/client-secret", { method: "POST", body: { json: $("#cs-json").value } });
+  $("#cs-json").value = ""; await loadStatus(); loadSettings(); toast("OAuth dosyası kaydedildi", true);
+});
+$("#yt-connect").addEventListener("click", async () => {
+  await api("/api/youtube/connect", { method: "POST" }); await loadStatus(); loadSettings();
+  const poll = setInterval(async () => { await loadStatus(); loadSettings();
+    if (!STATE.status.youtube.running) { clearInterval(poll); if (STATE.status.youtube.connected) toast("YouTube bağlandı, veriler çekiliyor…", true); } }, 2500);
+});
+$("#yt-sync").addEventListener("click", async () => {
+  await busy("YouTube'dan veriler çekiliyor…", () => api("/api/sync?kind=all", { method: "POST" }));
+  await loadStatus(); toast("Veriler güncellendi", true);
+});
+$("#yt-disconnect").addEventListener("click", async () => {
+  if (!confirm("YouTube bağlantısı kesilsin mi? (Çekilmiş veriler silinmez)")) return;
+  await api("/api/youtube/disconnect", { method: "POST" }); await loadStatus(); loadSettings();
+});
+
+window.addEventListener("hashchange", () => showTab(location.hash.slice(1) || "panel"));
+
+/* ---------------------------------------------------------------- başlangıç */
+(async () => {
+  STATE.settings = await api("/api/settings");
+  await loadStatus();
+  showTab(location.hash.slice(1) || "panel");
+})();
