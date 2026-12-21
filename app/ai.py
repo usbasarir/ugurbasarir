@@ -250,7 +250,9 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
 {load_prompt('uzun-form-senaryo')}
 
 {TOOL_NOTE}"""
-    want = count + max(3, (count + 1) // 2)  # bir kısmı derinlik ve doygunluk kontrolünde elenecek
+    min_score = float(cfg.get("min_topic_score") or 8)
+    want = min(max(count * 2, count + 4), 20)  # çoğu puan, derinlik, doygunluk ve kanıt kontrolünde elenecek
+    from .packaging import _latest_report
     user = f"""KANAL SAHİBİNİN PROFİLİ:
 {_profile_text()}
 
@@ -259,12 +261,21 @@ GERİ BİLDİRİMLER (uygulamadaki 👍/👎, yorumlar, kaydedilen ve kaldırıl
 
 {_recent_examples()}
 
+{_latest_report(5000) or "(Henüz kanal raporu yok.)"}
+(Rapordaki bulgular konu seçimini yönlendirir: neyin tuttuğu, neyin geliştirilmesi gerektiği.)
+
 {research_text.strip() or "(YouTube araştırması yapılamadı: referans kanal ve fırsat listesi yok.)"}
 
 KANAL VERİLERİ:
 {stats.channel_summary()}
 
-İSTEK: {want} konu öner (uygulama derinliği ve doygunluğu kontrol edip en iyi {count} tanesini gösterecek).
+KALİTE EŞİĞİ (kesin): Sadece tutması neredeyse kesin konuları yaz. Her konu, yukarıdaki YABANCIDA TUTMUŞ ya da
+FIRSAT VİDEOLARI listelerinden somut bir videoya (ya da senin bildiğin, İngilizce YouTube'da çok izlenmiş bir
+videoya) dayanmalı ve bunu "kanit" alanında başlık + izlenme ile yazmalı. Puanı {min_score:.0f}'in altında
+kalacak, derinliği olmayan, kanıtı zayıf konuyu hiç yazma: az ama sağlam konu, çok ama vasat konudan iyidir.
+Uygulama her konuyu YouTube'da kontrol edip kanıtsız, doymuş ve düşük puanlı olanları atacak.
+
+İSTEK: En fazla {want} konu öner (uygulama kontrol edip en iyi {count} tanesini gösterecek).
 Format: {fmt}.
 {('Ek istek: ' + extra) if extra else ''}
 
@@ -278,6 +289,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
   "paket_baslik": "videoyu paketleyeceğimiz YouTube başlığı: tek vaat, merak açar, cevabı vermez, gerçek kurbanın adı yok",
   "paket_kapak": "o başlıkla giden kapak: tek görüntüde ne var + üstündeki 2-4 kelimelik yazı (başlığı tekrar etmez)",
   "neden_izletir": "hangi son videoya benziyor ve neden",
+  "kanit": "dayandığı video: başlık | kanal | izlenme (yabancıda tutmuş ya da fırsat listesinden)",
   "zayif_yan": "elenen konulardaki risklerden biri var mı",
   "sure": "Uzun (~20 dk)",
   "turkce_durum": "Türkçe YouTube'da yapıldı mı, kim, ne kadar izlendi, ne zaman; emin değilsen 'kontrol et'",
@@ -308,6 +320,11 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
             depth = 0
         if depth and depth < min_depth:
             continue
+        try:
+            if float(it.get("puan") or 0) < min_score:
+                continue
+        except (TypeError, ValueError):
+            continue
         cands.append(it)
 
     def safe(fn, arg):
@@ -331,30 +348,60 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
         it["_yt"] = yt
         kept.append(it)
 
+    # Yabancıdaki karşılığı ve kanıt kontrolü: kalan bütün adaylar için aynı anda
+    if can_research and not quota_hit and kept:
+        qs = [str(it.get("arama_en") or it.get("arama") or "").strip() for it in kept]
+        fs = research.pmap(lambda q: safe(research.foreign_check, q) if q else None, qs)
+        for it, q_en, f in zip(kept, qs, fs):
+            y = it.get("_yt") or {"query": it.get("arama", ""), "top": [], "foreign": [], "gem": None,
+                                  "saturated": False, "blocker": None, "old_big": None, "max_views": 0}
+            seen = {v["id"] for v in y["foreign"]}
+            y["foreign"] = sorted(y["foreign"] + [v for v in (f or []) if v["id"] not in seen],
+                                  key=lambda v: v["views"], reverse=True)[:3]
+            y["query_en"] = q_en
+            it["_yt"] = y
+    verified = can_research and not quota_hit
+    if verified:
+        # Kanıt şartı: yabancıda çok izlenmiş bir video ya da kanal normalinin çok üstünde tutmuş bir fırsat videosu
+        def proven(it):
+            y = it.get("_yt") or {}
+            return bool(y.get("gem")) or any(v["views"] >= research.FOREIGN_MIN_VIEWS for v in y.get("foreign", []))
+        kept = [it for it in kept if proven(it)]
+    else:
+        notes.append("YouTube kontrolü yapılamadığı için konuların kanıtı (yabancıda / fırsat videosu) doğrulanmadı.")
+    if quota_hit:
+        notes.append("YouTube günlük arama kotası doldu; bazı öneriler YouTube'da kontrol edilemedi.")
+
     def rank(it):
         try:
             p = float(it.get("puan") or 0)
         except (TypeError, ValueError):
             p = 0
-        return (not str(it.get("karar", "")).lower().startswith("yap"), -p)
+        y = it.get("_yt") or {}
+        best = max([v["views"] for v in y.get("foreign", [])] + [0])
+        return (not str(it.get("karar", "")).lower().startswith("yap"), -p, -best)
     kept.sort(key=rank)
     kept = kept[:count]
-    # yabancıdaki karşılığı: sadece gösterilecek konular için (kota), aynı anda
-    if can_research and not quota_hit:
-        qs = [str(it.get("arama_en") or it.get("arama") or "").strip() for it in kept]
-        fs = research.pmap(lambda q: safe(research.foreign_check, q) if q else None, qs)
-        for it, q_en, f in zip(kept, qs, fs):
-            if not f:
-                continue
-            y = it.get("_yt") or {"query": it.get("arama", ""), "top": [], "foreign": [], "gem": None,
-                                  "saturated": False, "blocker": None, "old_big": None, "max_views": 0}
-            seen = {v["id"] for v in y["foreign"]}
-            y["foreign"] = sorted(y["foreign"] + [v for v in f if v["id"] not in seen],
-                                  key=lambda v: v["views"], reverse=True)[:3]
-            y["query_en"] = q_en
-            it["_yt"] = y
-    if quota_hit:
-        notes.append("YouTube günlük arama kotası doldu; bazı öneriler YouTube'da kontrol edilemedi.")
+    if not kept:
+        notes.append("Bu turda sağlam konu çıkmadı: önerilenlerin hepsi puan, derinlik, Türkçe doygunluk ya da "
+                     "kanıt (yabancıda tutmuş video) kontrolünden geçemedi. Kötü konu göstermek yerine boş bıraktım; "
+                     "tekrar dene ya da 'Ek istek'e bir yön yaz.")
+    # Özet: sadece gösterilen konulardan (elenen konuları önermesin)
+    if kept:
+        def ev(it):
+            y = it.get("_yt") or {}
+            f = (y.get("foreign") or [None])[0]
+            if f and f["views"] >= research.FOREIGN_MIN_VIEWS:
+                return f"yabancıda {research._k(f['views'])} izlenmiş ({f['channel']})"
+            if y.get("gem"):
+                g = y["gem"]
+                return f"fırsat: {g['channel']} kanal normalinin {g['ratio']}x'i"
+            return it.get("kanit", "")
+        summary = "\n".join(f"{n}. **{it.get('baslik', '')}** · puan {it.get('puan', '?')} · {ev(it)}"
+                             for n, it in enumerate(kept[:3], 1))
+        summary += f"\n\n**Önerim:** {kept[0].get('baslik', '')}"
+    else:
+        summary = ""
 
     batch = uuid.uuid4().hex[:8]
     with db.tx() as c:
@@ -366,7 +413,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
                  it.get("acilis", ""), it.get("neden_izletir", ""),
                  json.dumps({k: v for k, v in it.items() if k not in ("baslik", "acilis", "neden_izletir", "_yt")}
                             | {"youtube": it.get("_yt")}, ensure_ascii=False)))
-    if summary:
+    if summary and kept:
         db.set_meta("batch_summary:" + batch, summary)
     return {"batch": batch, "items": list_topics(batch=batch) if kept else [], "summary": summary,
             "raw": None if items else r["text"], "model": r["model"], "notes": notes}
