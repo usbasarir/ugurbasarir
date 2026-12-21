@@ -154,9 +154,15 @@ def _refresh(kind: str, force: bool, max_videos: int) -> list[dict]:
 
 def _fetch_ref_videos(api, ch: dict, max_videos: int) -> None:
     ids, token = [], None
+    from googleapiclient.errors import HttpError
     while len(ids) < max_videos:
-        r = api.playlistItems().list(part="contentDetails", playlistId=ch["uploads"], maxResults=50,
-                                     pageToken=token).execute()
+        try:
+            r = api.playlistItems().list(part="contentDetails", playlistId=ch["uploads"], maxResults=50,
+                                         pageToken=token).execute()
+        except HttpError as e:
+            if e.resp.status == 404:  # kanalın herkese açık videosu yok
+                break
+            raise
         ids += [i["contentDetails"]["videoId"] for i in r.get("items", [])]
         token = r.get("nextPageToken")
         if not token:
