@@ -88,7 +88,10 @@ oldu mu?" diyor.
 ## Kanal sahibinin kendi talimatı
 {brief}
 
-## Kanalda en çok tutan videolar (etkileşimli izlenmeye göre; tutan çizgi bu)
+## Kanalda en çok tutan videolar (etkileşimli izlenmeye göre)
+DİKKAT: Bu listede kanalın eski açıklayıcı videoları da var ("Türkiye neden ...", Japonya, Bali, abonelikler gibi).
+Onlar ESKİ çizgi; asla örnek alma, o türde konu önerme. Örnek alınacak olanlar sadece tek bir insanın hikâyesini
+anlatan videolar (sahte prens, doktoralı soyguncu, silikon maskeli sahte bakan gibi).
 {_top_lines()}
 
 # İYİ KONU ÖLÇÜTLERİ (hepsi aynı anda)
