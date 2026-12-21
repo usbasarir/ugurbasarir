@@ -428,6 +428,7 @@ $("#c-btn").addEventListener("click", async () => {
 function loadRefChannels(r) {
   const s = STATE.settings || {};
   $("#rc-list").value = s.reference_channels || ""; $("#rc-max").value = s.topic_max_views || 100000; $("#rc-ratio").value = s.gem_min_ratio || 5;
+  $("#rc-pool-auto").checked = !!s.pool_auto; $("#rc-pool-target").value = s.pool_target || 15;
   if (!r) return;
   $("#rc-status").innerHTML = r.error ? `<span class="down">${esc(r.error)}</span>` : r.channels.map((c) => c.error
     ? `<div>⚠ <b>${esc(c.query)}</b>: ${esc(c.error)}. @kullanıcıadı ya da kanal linkiyle dene.</div>`
@@ -435,7 +436,8 @@ function loadRefChannels(r) {
 }
 $("#rc-check").addEventListener("click", async () => {
   STATE.settings = await api("/api/settings", { method: "POST", body: {
-    reference_channels: $("#rc-list").value, topic_max_views: +$("#rc-max").value || 100000, gem_min_ratio: +$("#rc-ratio").value || 5 } });
+    reference_channels: $("#rc-list").value, topic_max_views: +$("#rc-max").value || 100000, gem_min_ratio: +$("#rc-ratio").value || 5,
+    pool_auto: $("#rc-pool-auto").checked, pool_target: +$("#rc-pool-target").value || 15 } });
   const r = await busy("Referans kanallar YouTube'da aranıyor…", () => api("/api/research/channels?refresh=true"));
   loadRefChannels(r);
 });
@@ -460,21 +462,30 @@ function ytEvidence(y) {
   if (y.foreign?.length) parts.push(`<div class="muted"><b>Yabancıda:</b> ` + y.foreign.map((v) => `${ytLink(v)} (${esc(v.channel)}, ${compact(v.views)})`).join(" · ") + `</div>`);
   return parts.join("");
 }
+function editorBox(e) {
+  if (!e) return `<div class="muted small">Editör kontrolünden geçmedi (eski öneri ya da editöre ulaşılamadı).</div>`;
+  const pill = (l, v) => `<span class="pill ${v >= 9 ? "good" : v >= 8 ? "live" : "warn"}">${l} ${fmt(v, 0)}</span>`;
+  return `<div class="editor"><div class="row gap"><span class="score ${e.ort >= 8.5 ? "good" : "warn"}">Editör ${fmt(e.ort, 1)}/10</span>${pill("Hikâye", e.hikaye)}${pill("Merak", e.merak)}${pill("Derinlik", e.derinlik)}${pill("Niş", e.nis)}</div>${e.not ? `<div class="small">${esc(e.not)}</div>` : ""}</div>`;
+}
+async function loadPoolStatus() {
+  const p = await api("/api/topics/pool");
+  const last = p.last ? `son otomatik tur: ${new Date(p.last).toLocaleString("tr-TR")}` : "henüz otomatik tur olmadı";
+  $("#pool-status").innerHTML = topicView ? "" : `Havuzda <b>${p.count}</b> konu (hedef ${p.target}) · en iyiler üstte · ${p.auto ? "her gün kendisi doluyor, " + last : "otomatik doldurma kapalı"}`
+    + (p.error ? ` · <span class="down">son tur hata verdi: ${esc(p.error)}</span>` : "");
+}
 async function loadTopics() {
   loadRefChannels();
+  loadPoolStatus();
   const ts = await api(`/api/topics?status=${topicView}`);
-  let html = "", lastBatch = null;
+  let html = "";
   for (const t of ts) {
-    if (!topicView && t.batch_id !== lastBatch) {
-      html += `<div class="batch-h">${new Date(t.created_at).toLocaleString("tr-TR")} · ${esc(t.provider)}</div>`;
-      if (t.batch_summary) html += `<div class="card hint md">${md(t.batch_summary)}</div>`;
-      lastBatch = t.batch_id;
-    }
     const stBtns = topicView === "saved" ? `<button class="small st" data-st="">Kayıttan çıkar</button>`
       : topicView === "removed" ? `<button class="small st" data-st="">Geri al</button>`
       : `<button class="small st" data-st="saved">⭐ Sonrası için kaydet</button><button class="small st ghost danger" data-st="removed">Kaldır, bir daha önerme</button>`;
     html += `<div class="card topic" data-id="${t.id}">
       <div class="t">${esc(t.title)}</div>
+      <div class="muted small">${new Date(t.created_at).toLocaleDateString("tr-TR")} · ${esc(shortModel(t.provider))}</div>
+      ${editorBox(t.editor)}
       <div class="actions">
         <div class="row gap"><button class="icon ${t.vote > 0 ? "on" : ""}" data-v="1" title="Beğendim">👍</button><button class="icon ${t.vote < 0 ? "off" : ""}" data-v="-1" title="Beğenmedim">👎</button></div>
         <div class="row gap nowrap"><input class="note" placeholder="Yorumun (neden beğendin / beğenmedin)" value="${esc(t.note || "")}"><button class="small send">Gönder</button></div>
@@ -492,7 +503,7 @@ async function loadTopics() {
       ${Array.isArray(t.sahneler) && t.sahneler.length ? `<details><summary>Sahne iskeleti (${t.sahneler.length})</summary><ol>${t.sahneler.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></details>` : ""}
     </div>`;
   }
-  const empty = { "": "Henüz öneri yok.", saved: "Kaydedilen konu yok.", removed: "Kaldırılan konu yok." }[topicView];
+  const empty = { "": "Havuz boş. \"Konu bul\"a bas ya da otomatik doldurmayı bekle.", saved: "Kaydedilen konu yok.", removed: "Kaldırılan konu yok." }[topicView];
   $("#topic-list").innerHTML = html || `<p class="muted">${empty}</p>`;
   $$("#topic-list .topic").forEach((el) => {
     const id = el.dataset.id, t = ts.find((x) => String(x.id) === id);

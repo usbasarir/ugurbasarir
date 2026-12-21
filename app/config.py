@@ -39,6 +39,9 @@ DEFAULTS: dict = {
     "claude_model": "",
     "gemini_model": "",
     "min_topic_score": 8,
+    # Konu havuzu: her gün arka planda bu sayıya kadar editörden geçmiş konu biriktirilir
+    "pool_auto": True,
+    "pool_target": 15,
     "openai_model": "",
     # Hangi iş için varsayılan olarak hangi yapay zekâ kullanılsın
     "topics_provider": "gemini",

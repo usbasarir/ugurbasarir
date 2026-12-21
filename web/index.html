@@ -95,7 +95,7 @@
   <h2>Konu önerisi</h2>
   <div class="grid2">
     <div class="card">
-      <h3>Yeni konular öner</h3>
+      <h3>Havuza konu bul</h3>
       <div class="form">
         <label>Yapay zekâ <select class="prov" id="t-prov"></select></label>
         <label>Kaç tane <input type="number" id="t-count" value="10" min="1" max="20"></label>
@@ -103,8 +103,8 @@
         <label class="full">Ek istek (isteğe bağlı) <input id="t-extra" placeholder="ör. 90'larda geçen dolandırıcılık hikâyeleri"></label>
         <label class="check"><input type="checkbox" id="t-search" checked> Gemini Google Arama'ya da baksın (gündem, başka kanallar)</label>
       </div>
-      <div class="row gap"><button class="primary" id="t-btn">Konu öner</button><button class="ghost" id="t-guide">Konu editörü talimatını düzenle</button></div>
-      <p class="muted small">Nasıl çalışır: önce referans kanalların videolarına ve YouTube'daki "fırsat videolarına" (kanalının normalinin çok üstünde tutmuş ama doymamış videolar) bakılır. Sonra yapay zekâ nişine uyan konuları önerir. En son her konu YouTube'da aranır, belirlediğin sınırın üstünde izlenmiş olanlar elenir. Bir öneri turu YouTube'un günlük ücretsiz kotasının yaklaşık beşte birini kullanır.</p>
+      <div class="row gap"><button class="primary" id="t-btn">Konu bul</button><button class="ghost" id="t-guide">Konu editörü talimatını düzenle</button></div>
+      <p class="muted small">Nasıl çalışır: referans kanallara, Türkçe "fırsat videolarına" ve yabancıda çok izlenmiş hikâyelere bakılır; yapay zekâ nişine uyan konuları yazar. Her konu YouTube'da aranır: Türkçede yapılmış ya da yabancıda kanıtı olmayan elenir. Sonra ayrı bir <b>editör</b> her konuyu hikâye, merak, derinlik ve niş uyumuna göre puanlar; birinde bile zayıf olan elenir. Geçenler havuza eklenir. Bir tur YouTube'un günlük ücretsiz kotasının yaklaşık beşte birini kullanır.</p>
       <div id="t-notes" class="small mt" hidden></div>
     </div>
     <div class="card">
@@ -123,13 +123,16 @@
       <label class="full">Referans kanallar (virgülle; kanal adı, @kullanıcıadı ya da kanal linki) <input id="rc-list" placeholder="Bentropi, Baso"></label>
       <label>Şundan fazla izlenmiş konuyu önerme <input type="number" id="rc-max" min="10000" step="10000"></label>
       <label>Fırsat videosu: kanal ortalamasının en az <input type="number" id="rc-ratio" min="2" step="1"> katı</label>
+      <label class="check"><input type="checkbox" id="rc-pool-auto"> Havuzu her gün kendisi doldursun</label>
+      <label>Havuzda tutulacak konu sayısı <input type="number" id="rc-pool-target" min="3" max="40" step="1"></label>
     </div>
     <div id="rc-status" class="small"></div>
   </div>
   <div class="row between mt">
-    <div class="seg" id="t-view"><button data-s="" class="active">Öneriler</button><button data-s="saved">Kaydedilenler</button><button data-s="removed">Kaldırılanlar</button></div>
-    <span class="muted small">Notlar, 👍/👎, kaydettiklerin ve kaldırdıkların bir sonraki öneride yapay zekâya verilir.</span>
+    <div class="seg" id="t-view"><button data-s="" class="active">Havuz</button><button data-s="saved">Kaydedilenler</button><button data-s="removed">Kaldırılanlar</button></div>
+    <span class="muted small">Notlar, 👍/👎, kaydettiklerin ve kaldırdıkların hem konu bulurken hem editör puanlarken yapay zekâya verilir.</span>
   </div>
+  <div id="pool-status" class="muted small mt"></div>
   <div id="topic-list" class="mt"></div>
 </section>
 

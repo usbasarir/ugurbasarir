@@ -213,6 +213,11 @@ def topics(status: str = ""):
     return ai.list_topics(status=status)
 
 
+@app.get("/api/topics/pool")
+def pool_status():
+    return ai.pool_status()
+
+
 @app.post("/api/topics/{tid}/vote")
 def vote(tid: int, body: dict = Body(...)):
     ai.vote_topic(tid, int(body["vote"]) if "vote" in body else None, body.get("note"), body.get("status"))

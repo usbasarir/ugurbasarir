@@ -135,6 +135,16 @@ DATA_RULES = """UYGULAMANIN VERDİĞİ VERİLERİ NASIL KULLANACAKSIN
 SADECE UZUN VİDEO (kesin kural, talimatta aksi yazsa bile)
 - Kısa video (10-12 dk) konusu ÖNERME. Her konu ~20 dakikalık tam bir uzun video taşıyacak hikâye olmalı.
 
+İYİ KONU NEDİR (hepsini aynı anda karşılamalı)
+- Tek bir gerçek insan, büyük ve herkesin bildiği bir sistemi (banka, kumarhane, piyango, devlet, hapishane, dev
+  şirket, borsa, havayolu...) kendi zekâsı ya da cüretiyle alt ediyor. Sistem anlatan, karakteri olmayan konu yok.
+- Türk izleyici bağ kurabiliyor: para, hile, kaçış, intikam, "ben de yapabilir miydim" duygusu. Türkiye'de
+  karşılığı olmayan uzak alt kültürler (buz hokeyi, sanat dünyası, Amerikan futbolu, teknik borsa ayrıntısı) yok.
+- "Bu gerçekten oldu mu?" dedirtiyor: akılalmaz ama gerçek, tek cümleyle anlatınca insanın merakını açıyor.
+- Hikâyenin dönemeçleri var: plan, ilk başarı, büyüme, işin çatırdaması, yakalanma ya da kaçış, ironik son.
+  Tek bir olaydan ibaret ya da teknik açıklamaya dayanan, sıkıcı konu yok.
+- Uzun bir videoyu taşıyacak kadar malzeme var (kitap, dava kaydı, belgesel, uzun röportaj).
+
 PUAN VE DERİNLİK
 - "puan": 1-10 arası. İyi konu ölçütlerinin kaçını ne kadar güçlü karşıladığına göre dürüst ver; 8 ve üstü
   nadir olmalı. Zayıf konuya yüksek puan verme.
@@ -208,6 +218,112 @@ def _parse_json_obj(text: str):
         return _parse_json_list(text)
 
 
+def _norm(s: str) -> str:
+    s = unicodedata.normalize("NFKD", str(s).lower().replace("ı", "i"))
+    return " ".join(re.sub(r"[^a-z0-9 ]", " ", "".join(ch for ch in s if not unicodedata.combining(ch))).split())
+
+
+def _known_topics() -> list[str]:
+    """Havuzdaki, kaydedilen, kaldırılan bütün konular ve kanalın kendi videoları (tekrar önerilmesin)."""
+    rows = db.rows("SELECT title FROM topics") + db.rows("SELECT title FROM videos")
+    return [_norm(r["title"]) for r in rows if r.get("title")]
+
+
+def _name_of(it: dict) -> str:
+    """Konunun karakter adı: "Stefan Mandel (14 kez...)" / "Stefan Mandel, Rumen ekonomist" → "stefan mandel"."""
+    k = re.split(r"[(,:;–—-]", str(it.get("karakter") or ""))[0]
+    return _norm(k)
+
+
+def _is_dupe(it: dict, known: list[str]) -> bool:
+    name, title = _name_of(it), _norm(it.get("baslik", ""))
+    if title and title in known:
+        return True
+    return len(name) >= 6 and len(name.split()) >= 2 and any(name in k for k in known)
+
+
+EDITOR_RULES = """SEN ŞİMDİ ACIMASIZ BİR YAYIN EDİTÖRÜSÜN.
+Önündeki konu adaylarının her birini bu kanal için ayrı ayrı değerlendir. Kanal sahibi vasat konuyu görmek
+istemiyor: emin olmadığın her konuyu ele. Az ama mükemmel konu, çok ama idare eder konudan iyidir.
+
+Her aday için 1-10 arası, dürüst puanla (7 vasat demek; 9-10 nadir):
+- "hikaye": Gerçek bir hikâye mi? Dönemeçleri, gerilimi, ironik bir sonu var mı? Teknik açıklama ya da tek olay
+  ise düşük.
+- "merak": Türk izleyici başlığı ve kapağı görünce tıklar mı? "Bu gerçekten oldu mu?" der mi? Türkiye'de karşılığı
+  olmayan uzak bir alan (spor dalı, sanat, niş sektör) ise düşük.
+- "derinlik": ~20 dakikalık bir uzun videoyu sıkmadan doldurur mu? Yeterli kaynak var mı?
+- "nis": Tek bir insanın büyük bir sistemi alt ettiği hikâye mi? Sistem anlatımı, karakteri olmayan konu ise düşük.
+- "karar": "Geç" ya da "Ele". Herhangi bir puan 7'nin altındaysa, kanal bu konuyu ya da çok benzerini zaten
+  yaptıysa ya da kanal sahibinin kaldırdığı / beğenmediği konulara benziyorsa "Ele".
+- "not": Tek cümle, Türkçe: neden geçti ya da neden elendi."""
+
+
+def _editor_check(provider: str, cands: list[dict], min_score: float) -> tuple[list[dict], str | None]:
+    """İkinci göz: adayları ayrı bir çağrıda sert ölçütlerle puanlatır; geçemeyenleri atar.
+    Dönüş: (kalanlar, hata). Hata olursa adaylar editör puanı olmadan döner."""
+    from . import research
+    if not cands:
+        return cands, None
+
+    def evid(it):
+        y = it.get("_yt") or {}
+        f = [f"{v['title']} ({v['channel']}, {research._k(v['views'])})" for v in (y.get("foreign") or [])[:2]]
+        return "; ".join(f) or it.get("kanit", "")
+    blocks = []
+    for n, it in enumerate(cands, 1):
+        sahne = " / ".join(str(s) for s in (it.get("sahneler") or [])[:8])
+        blocks.append(f"""#{n} {it.get('baslik', '')}
+Karakter: {it.get('karakter', '')} | Karşısındaki güç: {it.get('karsi_guc', '')}
+Hikâye: {it.get('hikaye', '')}
+Sahneler: {sahne}
+Paket: {it.get('paket_baslik', '')} | Kapak: {it.get('paket_kapak', '')}
+Yabancıdaki kanıt: {evid(it)}""")
+    system = f"""{load_prompt('konu-editoru')}
+
+{EDITOR_RULES}
+
+{TOOL_NOTE}"""
+    user = f"""GERİ BİLDİRİMLER (kanal sahibinin kaldırdığı, beğenmediği ve kaydettiği konular; notlarına dikkat et):
+{_feedback_text()}
+
+{_recent_examples()}
+
+ADAYLAR:
+{chr(10).join(blocks)}
+
+Yanıtını SADECE şu biçimde ver (```json bloğu içinde), her aday için bir satır:
+{{"degerlendirme": [{{"no": 1, "hikaye": 8, "merak": 9, "derinlik": 8, "nis": 9, "karar": "Geç", "not": "..."}}]}}"""
+    try:
+        r = llm.ask(provider, system, user, search=False, never=TOPIC_NEVER)
+    except llm.LLMError as e:
+        return cands, str(e).split("\n")[0][:200]
+    data = _parse_json_obj(r["text"])
+    rows = (data.get("degerlendirme") if isinstance(data, dict) else data) or []
+    by_no = {}
+    for d in rows:
+        try:
+            by_no[int(d.get("no"))] = d
+        except (TypeError, ValueError, AttributeError):
+            continue
+    if not by_no:
+        return cands, "editörün cevabı okunamadı"
+    out = []
+    for n, it in enumerate(cands, 1):
+        d = by_no.get(n)
+        if not d:
+            continue
+        try:
+            sc = {k: float(d.get(k) or 0) for k in ("hikaye", "merak", "derinlik", "nis")}
+        except (TypeError, ValueError):
+            continue
+        avg = round(sum(sc.values()) / 4, 1)
+        if str(d.get("karar", "")).strip().lower().startswith("ele") or min(sc.values()) < 7 or avg < min_score:
+            continue
+        it["editor"] = sc | {"ort": avg, "not": str(d.get("not", "")).strip(), "model": r.get("model", "")}
+        out.append(it)
+    return out, None
+
+
 def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "karışık",
                    extra: str = "", search: bool | None = None, raw_text: str | None = None) -> dict:
     """raw_text: yapay zekâ meşgulken Uğur prompt'u Gemini / ChatGPT uygulamasına kendisi verip cevabı
@@ -261,6 +377,8 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
 GERİ BİLDİRİMLER (uygulamadaki 👍/👎, yorumlar, kaydedilen ve kaldırılan öneriler):
 {_feedback_text()}
 
+{_pool_text()}
+
 {_recent_examples()}
 
 {_latest_report(5000) or "(Henüz kanal raporu yok.)"}
@@ -311,8 +429,13 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
     summary = data.get("ozet", "") if isinstance(data, dict) else ""
 
     cands = []
+    known = _known_topics()
+    dupes = 0
     for it in items:
         if not isinstance(it, dict):
+            continue
+        if _is_dupe(it, known):
+            dupes += 1
             continue
         if (str(it.get("karar", "")).strip().lower().startswith("ele") or "kısa" in str(it.get("sure", "")).lower()
                 or not str(it.get("karakter", "")).strip()):
@@ -374,6 +497,16 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
         notes.append("YouTube kontrolü yapılamadığı için konuların kanıtı (yabancıda / fırsat videosu) doğrulanmadı.")
     if quota_hit:
         notes.append("YouTube günlük arama kotası doldu; bazı öneriler YouTube'da kontrol edilemedi.")
+    if dupes:
+        notes.append(f"{dupes} konu havuzda, kaldırdıkların arasında ya da kanalında zaten olduğu için atlandı.")
+
+    # İkinci göz: editör her adayı hikâye, merak, derinlik ve niş uyumuna göre ayrıca puanlar
+    before = len(kept)
+    kept, err = _editor_check(provider, kept, min_score)
+    if err:
+        notes.append(f"Editör kontrolü yapılamadı ({err}); bu turdaki konular editör puanı olmadan eklendi.")
+    elif before > len(kept):
+        notes.append(f"Editör {before - len(kept)} konuyu hikâye, merak, derinlik ya da niş uyumu zayıf diye eledi.")
 
     def rank(it):
         try:
@@ -382,7 +515,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
             p = 0
         y = it.get("_yt") or {}
         best = max([v["views"] for v in y.get("foreign", [])] + [0])
-        return (not str(it.get("karar", "")).lower().startswith("yap"), -p, -best)
+        return (-(it.get("editor") or {}).get("ort", 0), -p, -best)
     kept.sort(key=rank)
     kept = kept[:count]
     if not kept:
@@ -400,7 +533,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
                 g = y["gem"]
                 return f"fırsat: {g['channel']} kanal normalinin {g['ratio']}x'i"
             return it.get("kanit", "")
-        summary = "\n".join(f"{n}. **{it.get('baslik', '')}** · puan {it.get('puan', '?')} · {ev(it)}"
+        summary = "\n".join(f"{n}. **{it.get('baslik', '')}** · editör {(it.get('editor') or {}).get('ort', '?')}/10 · {ev(it)}"
                              for n, it in enumerate(kept[:3], 1))
         summary += f"\n\n**Önerim:** {kept[0].get('baslik', '')}"
     else:
@@ -423,6 +556,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
 
 
 def list_topics(batch: str | None = None, status: str = "", limit: int = 200) -> list[dict]:
+    """status "" = havuz: editör puanı en yüksek olan üstte."""
     if batch:
         rs = db.rows("SELECT * FROM topics WHERE batch_id=? ORDER BY id", (batch,))
     else:
@@ -434,7 +568,54 @@ def list_topics(batch: str | None = None, status: str = "", limit: int = 200) ->
         if b not in summaries:
             summaries[b] = db.get_meta("batch_summary:" + b, "")
         r["batch_summary"] = summaries[b]
+    if not batch and status == "":
+        def score(r):
+            try:
+                p = float(r.get("puan") or 0)
+            except (TypeError, ValueError):
+                p = 0
+            return (-(r.get("editor") or {}).get("ort", 0), -p, -r["id"])
+        rs.sort(key=score)
     return rs
+
+
+def _pool_text(limit: int = 80) -> str:
+    rs = db.rows("SELECT title FROM topics WHERE COALESCE(status,'') IN ('', 'saved') ORDER BY id DESC LIMIT ?",
+                 (limit,))
+    if not rs:
+        return ""
+    return ("HAVUZDA ZATEN OLAN KONULAR (bunları ya da aynı karakteri tekrar yazma; yeni, farklı hikâyeler bul):\n"
+            + "\n".join(f"- {r['title']}" for r in rs))
+
+
+def pool_status() -> dict:
+    cfg = load_settings()
+    n = db.one("SELECT COUNT(*) AS n FROM topics WHERE COALESCE(status,'')=''")["n"]
+    return {"count": n, "target": int(cfg.get("pool_target") or 15), "auto": bool(cfg.get("pool_auto")),
+            "last": db.get_meta("pool_last", ""), "error": db.get_meta("pool_error", "")}
+
+
+def fill_pool(max_rounds: int = 2, force: bool = False) -> dict:
+    """Havuzu hedef sayıya kadar doldurur (arka planda, günde bir). Konu yapay zekâsı Claude ise çalışmaz."""
+    cfg = load_settings()
+    provider = cfg.get("topics_provider") or "gemini"
+    if (not cfg.get("pool_auto") and not force) or provider in TOPIC_NEVER:
+        return pool_status()
+    added, err = 0, ""
+    for _ in range(max_rounds):
+        st = pool_status()
+        if st["count"] >= st["target"]:
+            break
+        try:
+            r = suggest_topics(provider, count=min(8, st["target"] - st["count"]),
+                               search=bool(cfg.get("gemini_search")))
+            added += len(r["items"])
+        except Exception as e:  # noqa: BLE001
+            err = str(e).split("\n")[0][:300]
+            break
+    db.set_meta("pool_last", db.now_iso())
+    db.set_meta("pool_error", err)
+    return pool_status() | {"added": added}
 
 
 def vote_topic(topic_id: int, vote: int | None = None, note: str | None = None, status: str | None = None) -> None:
