@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
-from . import db, youtube
+from . import db, reach, youtube
 from .config import load_settings
 
 log = logging.getLogger("kanal")
@@ -33,6 +33,8 @@ def _catch_up():
     currency_changed = db.get_meta("revenue_currency", "USD") != (load_settings().get("currency") or "USD").upper()
     if not last_d or currency_changed or now - datetime.fromisoformat(last_d["ts"]) > timedelta(hours=20):
         _safe(youtube.sync_daily)()
+    if youtube.is_connected():
+        _safe(reach.sync)()
 
 
 def start() -> BackgroundScheduler:
@@ -40,6 +42,8 @@ def start() -> BackgroundScheduler:
     s.add_job(_safe(youtube.sync_hourly), "cron", minute=2, id="hourly")
     # Analytics verisi gecikmeli gelir; günde iki kez yenile
     s.add_job(_safe(youtube.sync_daily), "cron", hour="8,20", minute=15, id="daily")
+    # Gösterim raporları günde bir üretilir; birkaç kez bak
+    s.add_job(_safe(lambda: youtube.is_connected() and reach.sync()), "cron", hour="*/6", minute=25, id="reach")
     s.start()
     threading.Thread(target=_catch_up, daemon=True).start()
     return s

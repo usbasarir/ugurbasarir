@@ -101,15 +101,24 @@ def analyze(provider: str | None = None) -> dict:
     vs = _long_public()
     if not vs:
         raise llm.LLMError("Analiz için herkese açık uzun video verisi yok (YouTube bağlı ve senkronize olmalı).")
-    ranked = sorted(vs, key=lambda v: v["outlier"], reverse=True)
-    picks = [("EN ÇOK TUTAN", v) for v in ranked[:8]] + [("EN AZ TUTAN", v) for v in ranked[-4:] if v not in ranked[:8]]
+    # Kapak ve başlığın işi tıklatmak: tıklama oranı (TO) varsa ona göre, yoksa etkileşimli izlenmeye göre sırala
+    with_ctr = [v for v in vs if v.get("ctr") is not None and (v.get("impressions") or 0) >= 1000]
+    if len(with_ctr) >= 6:
+        ranked = sorted(with_ctr, key=lambda v: v["ctr"], reverse=True)
+        top_tag, low_tag = "EN YÜKSEK TIKLAMA ORANI", "EN DÜŞÜK TIKLAMA ORANI"
+    else:
+        ranked = sorted(vs, key=lambda v: v["outlier"], reverse=True)
+        top_tag, low_tag = "EN ÇOK TUTAN", "EN AZ TUTAN"
+    picks = [(top_tag, v) for v in ranked[:8]] + [(low_tag, v) for v in ranked[-4:] if v not in ranked[:8]]
     images = []
     for tag, v in picks:
         path = _channel_thumb(v["id"])
         if path:
             ev = f"{v['ev']:,.0f}".replace(",", ".")
-            images.append((f"[{tag}] \"{v['title']}\" — {ev} etkileşimli izlenme, kanal medyanının {v['outlier']} katı",
-                           path))
+            imp = f"{v.get('impressions') or 0:,.0f}".replace(",", ".")
+            reach = f", {imp} gösterim, tıklama oranı %{v['ctr']}" if v.get("ctr") is not None else ""
+            images.append((f"[{tag}] \"{v['title']}\" — {ev} etkileşimli izlenme, kanal medyanının {v['outlier']} katı"
+                           + reach + (" (az gösterildi)" if v.get("low_exposure") else ""), path))
     for i, f in enumerate(_style_files()):
         images.append((f"[UĞUR'UN BEĞENDİĞİ / KULLANMAK İSTEDİĞİ KAPAK TARZI ÖRNEĞİ {i + 1}]", f))
     if not images:

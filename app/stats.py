@@ -99,8 +99,13 @@ def videos(limit: int = 500, sort: str = "published", ctype: str | None = None) 
         """SELECT v.id, v.title, v.published_at, v.privacy, v.duration_sec, v.content_type, v.thumbnail,
                   v.views AS public_views, v.likes, v.comments,
                   s.views AS a_views, s.engaged_views, s.minutes_watched, s.avg_view_duration,
-                  s.avg_view_pct, s.shares, s.subs_gained, s.revenue
-           FROM videos v LEFT JOIN video_stats s ON s.video_id = v.id""")
+                  s.avg_view_pct, s.shares, s.subs_gained, s.revenue,
+                  r.impressions, r.clicks
+           FROM videos v LEFT JOIN video_stats s ON s.video_id = v.id
+           LEFT JOIN (SELECT video_id, SUM(impressions) impressions, SUM(clicks) clicks
+                      FROM video_reach GROUP BY video_id) r ON r.video_id = v.id""")
+    # Sadece herkese açık videolar: gizli, liste dışı ve planlanmış videolar hiçbir listeye ve hesaba girmez
+    vs = public_only(vs)
     now = datetime.now(timezone.utc)
     # Aynı türdeki videoların medyanına göre "kaç kat tuttu" skoru (7 günden eski videolar)
     # Asıl ölçü etkileşimli izlenme. Analytics 2-3 gün gecikmeli olduğundan 3 günden yeni videolarda
@@ -127,6 +132,16 @@ def videos(limit: int = 500, sort: str = "published", ctype: str | None = None) 
         av = v.get("engaged_views") or v.get("a_views") or 0
         v["rpm"] = round(v["revenue"] / av * 1000, 2) if v.get("revenue") is not None and av else None
         v["type_label"] = TYPE_LABEL.get(v["content_type"], v["content_type"])
+        imp = v.get("impressions") or 0
+        v["impressions"] = round(imp) if imp else None
+        v["ctr"] = round(v["clicks"] / imp * 100, 2) if imp else None
+    # Az gösterilen videolar: aynı türün gösterim medyanının yarısından az gösterilmişse "başarısız" sayılmaz
+    for t in {v["content_type"] for v in vs}:
+        pool = [v["impressions"] for v in vs if v["content_type"] == t and v["impressions"] and v["age_days"] >= 7]
+        mi = statistics.median(pool) if pool else None
+        for v in vs:
+            if v["content_type"] == t:
+                v["low_exposure"] = bool(mi and v["impressions"] is not None and v["impressions"] < mi * 0.5)
     if ctype:
         vs = [v for v in vs if v["content_type"] == ctype]
     keys = {
@@ -201,6 +216,14 @@ def channel_summary(max_titles: int = 400) -> str:
     vs = public_only(videos(limit=10000))
     if not show_shorts:
         vs = [v for v in vs if v["content_type"] == "long"]
+    if any(v.get("impressions") for v in vs):
+        out.append("GÖSTERİM: 'gösterim' YouTube'un kapağı kaç kez gösterdiği, 'TO' gösterim tıklama oranı. Az "
+                   "gösterilen bir video başarısız değildir, sadece YouTube onu az insana göstermiştir: böyle "
+                   "videoları (AZ GÖSTERİLDİ) konu ya da içerik başarısızlığı diye yorumlama. Kapak ve başlığın "
+                   "başarısını TO ile, içeriğin başarısını izlenme oranı ve gösterim başına etkileşimli izlenmeyle ölç.")
+    else:
+        out.append("GÖSTERİM: Gösterim ve tıklama oranı verisi henüz yok; düşük izlenme az gösterimden de "
+                   "kaynaklanabilir, bunu kesin başarısızlık diye yorumlama.")
     out.append("KAPSAM: Video listeleri sadece HERKESE AÇIK videolardan oluşur (gizli, liste dışı ve planlanmış "
                "videolar dahil değil)" + ("; sadece uzun videolar." if not show_shorts else "."))
     for t in [x for x in ("short", "long") if x in types]:
@@ -233,6 +256,10 @@ def channel_summary(max_titles: int = 400) -> str:
 
 def _vline(v: dict) -> str:
     extra = []
+    if v.get("impressions"):
+        extra.append(f"gösterim {_fmt(v['impressions'])}, TO %{v['ctr']}")
+    if v.get("low_exposure"):
+        extra.append("AZ GÖSTERİLDİ (başarısız sayma)")
     if v.get("avg_view_pct"):
         extra.append(f"izlenme oranı %{v['avg_view_pct']:.0f}")
     if v.get("like_rate") is not None:

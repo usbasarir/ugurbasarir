@@ -8,7 +8,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, llm, packaging, references, stats, updates, youtube
+from . import ai, db, llm, packaging, reach, references, stats, updates, youtube
 from .config import (CLIENT_SECRET_FILE, DEMO, GUIDES, WEB_DIR, prompt, public_settings, reset_prompt,
                      save_prompt, save_settings)
 
@@ -53,7 +53,7 @@ def status():
             "video_count": db.one("SELECT COUNT(*) n FROM videos")["n"],
             "revenue_currency": db.get_meta("revenue_currency", "USD"),
             "last_models": {p: db.get_meta("last_model:" + p, "") for p in llm.PROVIDERS},
-            "update": updates.status()}
+            "update": updates.status(), "reach": reach.status()}
 
 
 @app.get("/api/settings")

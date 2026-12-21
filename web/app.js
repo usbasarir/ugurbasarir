@@ -218,12 +218,18 @@ async function loadVideos() {
   const type = showShorts() ? vType : "long";
   const vs = await api(`/api/videos?sort=${$("#vsort").value}${type ? "&type=" + type : ""}`);
   const st = showShorts();
-  $("#video-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th>Yayın</th><th class="num">Etkileşimli izlenme</th><th class="num">Günlük ort.</th>
+  const rs = STATE.status?.reach || {};
+  $("#reach-note").hidden = !(rs.error || !rs.days);
+  $("#reach-note").innerHTML = rs.error ? `<b>Gösterim verisi alınamadı:</b> ${esc(rs.error).replace(/(https:\/\/\S+)/, '<a href="$1" target="_blank">$1</a>')}`
+    : `<b>Gösterim ve tıklama oranı</b> YouTube'dan günlük toplu rapor olarak geliyor; ilk veriler rapor işi açıldıktan sonra 1-2 gün içinde görünür.`;
+  $("#video-table").innerHTML = `<tr><th>Video</th>${st ? "<th>Tür</th>" : ""}<th>Yayın</th><th class="num">Gösterim</th><th class="num">TO</th><th class="num">Etkileşimli izlenme</th><th class="num">Günlük ort.</th>
     <th class="num">İzlenme oranı</th><th class="num">Ort. süre</th><th class="num">Beğeni %</th><th class="num">Yorum</th><th class="num">Paylaşım</th>
     <th class="num">Abone</th><th class="num">Gelir</th><th class="num">RPM</th><th class="num">Kat skoru</th></tr>` +
     vs.map((v) => `<tr><td><a href="https://youtu.be/${esc(v.id)}" target="_blank" rel="noopener">${esc(v.title)}</a></td>
       ${st ? `<td><span class="pill ${v.content_type}">${TYPE[v.content_type] || v.content_type}</span></td>` : ""}
       <td>${new Date(v.published_at).toLocaleDateString("tr-TR")}</td>
+      <td class="num">${v.impressions == null ? "–" : fmt(v.impressions)}${v.low_exposure ? ` <span class="pill warn" title="Aynı türdeki videoların yarısından az gösterildi: başarısız değil, az insana gösterildi">az gösterildi</span>` : ""}</td>
+      <td class="num">${v.ctr == null ? "–" : "%" + fmt(v.ctr, 1)}</td>
       <td class="num">${evMark(v)}${fmt(v.ev)}</td><td class="num">${evMark(v)}${fmt(v.views_per_day)}</td>
       <td class="num">${v.avg_view_pct == null ? "–" : "%" + fmt(v.avg_view_pct, 0)}</td>
       <td class="num">${v.avg_view_duration == null ? "–" : fmt(v.avg_view_duration) + " sn"}</td>

@@ -401,12 +401,20 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool, images:
     try:
         r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8",
                            cwd=work, timeout=15 * 60, env=env)
-        if provider == "claude" and not model and r.returncode != 0 and "model" in (r.stderr + r.stdout).lower():
-            # Aboneliğin Opus'u kapsamıyorsa Claude Code'un kendi varsayılan modeliyle tekrar dene
-            i = cmd.index("--model")
+        flag = "--model" if provider == "claude" else "-m"
+        out_txt = (r.stderr + r.stdout).lower()
+        bad_model = any(h in out_txt for h in ("model_not_found", "not supported", "not_in_accessible",
+                                                "invalid model", "unknown model", "model not found"))
+        if r.returncode != 0 and flag in cmd and (bad_model or (provider == "claude" and not model
+                                                                and "model" in out_txt)):
+            # Seçilen model aboneliğinde yoksa (ya da artık yoksa) aracın kendi varsayılan modeliyle tekrar dene
+            i = cmd.index(flag)
             del cmd[i:i + 2]
+            if out_file:
+                out_file.unlink(missing_ok=True)
             r = subprocess.run(cmd, input=stdin, capture_output=True, text=True, encoding="utf-8",
                                cwd=work, timeout=15 * 60, env=env)
+            model = ""
     except subprocess.TimeoutExpired:
         raise LLMError(f"{info['name']} 15 dakikada yanıt vermedi.")
     finally:
@@ -439,7 +447,14 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool, images:
         if any(h in err.lower() for h in _LOGIN_HINTS):
             raise LLMError(f"{info['name']} giriş yapılmamış görünüyor. Terminal'de bir kez çalıştır: "
                            f"{info['login']}. Ayrıntı: {err[-200:]}")
-        if any(h in err.lower() for h in ("limit", "quota", "rate", "usage", "overloaded", "high demand", "unavailable", "503", "529")):
+        bad = re.search(r"['`\"]([\w.\-]+)['`\"] model is not supported|model_not_found", err)
+        if bad and provider == "openai":
+            name = bad.group(1) if bad.group(1) else "seçili model"
+            raise LLMError(f"Codex'in kullandığı model ({name}) ChatGPT aboneliğinde yok. Bu model Codex'in kendi "
+                           "ayar dosyasından geliyor: Terminal'de `open ~/.codex/config.toml` ile aç, `model = ...` "
+                           "satırını sil ve kaydet (ya da Ayarlar → Modeller → ChatGPT modeli alanına "
+                           "aboneliğinde olan bir model yaz, ör. Codex'te /model ile görünenlerden biri).")
+        if re.search(r"\b(limit|quota|usage|overloaded|high demand|unavailable|429|503|529)\b|rate[ _-]?limit|usage[ _-]?limit|quota[ _-]?exceeded", err.lower()):
             raise LimitError(f"{info['name']} abonelik kullanım sınırına takıldı, biraz sonra tekrar dene. "
                            f"Ayrıntı: {err[-200:]}")
         raise LLMError(f"{info['name']} hata verdi: {err or 'boş yanıt'}")

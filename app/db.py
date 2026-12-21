@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS video_stats (
     revenue REAL, updated_at TEXT
 );
 CREATE TABLE IF NOT EXISTS profile (key TEXT PRIMARY KEY, value TEXT);
+-- Gösterim ve tıklama (YouTube Reporting API, video ve gün bazında)
+CREATE TABLE IF NOT EXISTS video_reach (
+    video_id TEXT, date TEXT, impressions REAL, clicks REAL, PRIMARY KEY (video_id, date)
+);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS ref_channels (
     channel_id TEXT PRIMARY KEY, query TEXT, title TEXT, handle TEXT, uploads TEXT,
