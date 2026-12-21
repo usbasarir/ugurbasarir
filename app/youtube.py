@@ -297,28 +297,28 @@ def sync_analytics(days: int = 120, currency: str = "USD") -> str:
         else:
             notes.append(f"Gelir verisi alınamadı: {e.resp.status}")
 
-    # 3) Video başına toplamlar (en çok izlenen 200 video)
-    # API tek seferde en fazla 200 video verir; 1000 videoya kadar sayfa sayfa çek
-    h, data = [], []
-    for page in range(5):
-        ph, pdata = _query(api, start=start_all, end=end, dims="video",
-                           required=["views", "estimatedMinutesWatched", "averageViewDuration",
-                                     "averageViewPercentage", "likes", "comments", "shares",
-                                     "subscribersGained"],
-                           optional=["engagedViews"], sort="-views", maxResults=200, startIndex=page * 200 + 1)
-        h = h or ph
-        data += pdata
-        if len(pdata) < 200:
-            break
+    # 3) Video başına toplamlar. API sıralı listede en fazla 200 video verir (ikinci sayfa desteklenmez);
+    # kalan videolar kimlik listesiyle (filters=video==...) 200'erli istenir.
+    def by_video(required, optional, sort, **kw):
+        h, data = _query(api, start=start_all, end=end, dims="video", required=required, optional=optional,
+                         sort=sort, maxResults=200, **kw)
+        if len(data) >= 200:
+            seen = {row[0] for row in data}
+            rest = [r["id"] for r in db.rows("SELECT id FROM videos") if r["id"] not in seen]
+            for i in range(0, len(rest), 200):
+                ph, pdata = _query(api, start=start_all, end=end, dims="video", required=required,
+                                   optional=optional, filters="video==" + ",".join(rest[i:i + 200]), **kw)
+                if ph and h and ph != h:  # isteğe bağlı metrik bu sorguda yoksa sütunları hizala
+                    pdata = [[dict(zip(ph, row)).get(c) for c in h] for row in pdata]
+                data += pdata
+        return h, data
+
+    h, data = by_video(["views", "estimatedMinutesWatched", "averageViewDuration", "averageViewPercentage",
+                        "likes", "comments", "shares", "subscribersGained"], ["engagedViews"], "-views")
     revenue = {}
     try:
-        for page in range(5):
-            rh, rdata = _query(api, start=start_all, end=end, dims="video", required=["estimatedRevenue"],
-                               optional=[], sort="-estimatedRevenue", maxResults=200,
-                               startIndex=page * 200 + 1, currency=currency)
-            revenue.update({row[0]: row[1] for row in rdata})
-            if len(rdata) < 200:
-                break
+        rh, rdata = by_video(["estimatedRevenue"], [], "-estimatedRevenue", currency=currency)
+        revenue.update({row[0]: row[1] for row in rdata})
     except HttpError:
         pass
     with db.tx() as con:

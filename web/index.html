@@ -118,10 +118,12 @@
     </div>
   </div>
   <div class="card">
-    <div class="card-h"><h3>Referans kanallar ve ölçütler</h3><button id="rc-check">Kaydet ve kanalları kontrol et</button></div>
+    <div class="card-h"><h3>Kanallar ve ölçütler</h3><button id="rc-check">Kaydet ve kanalları kontrol et</button></div>
     <div class="form">
-      <label class="full">Referans kanallar (virgülle; kanal adı, @kullanıcıadı ya da kanal linki) <input id="rc-list" placeholder="Bentropi, Baso"></label>
-      <label>Şundan fazla izlenmiş konuyu önerme <input type="number" id="rc-max" min="10000" step="10000"></label>
+      <label class="full">Türk kanallar: elemek için (bunlarda yapılmış konu önerilmez; virgülle, kanal adı, @kullanıcıadı ya da link) <textarea id="rc-list" rows="2" placeholder="Bentropi, Baso"></textarea></label>
+      <label class="full">Konu alınacak yabancı kanallar (videolarındaki hikâyeler konu adayı olur) <textarea id="rc-src" rows="2" placeholder="MagnatesMedia, Coffeezilla"></textarea></label>
+      <label>Türkçe son kaç yıl içinde yapılmışsa önerme <input type="number" id="rc-years" min="0.5" step="0.5"></label>
+      <label>Daha eskiyse ve şundan fazla izlenmişse önerme <input type="number" id="rc-old" min="100000" step="100000"></label>
       <label>Fırsat videosu: kanal ortalamasının en az <input type="number" id="rc-ratio" min="2" step="1"> katı</label>
       <label class="check"><input type="checkbox" id="rc-pool-auto"> Havuzu her gün kendisi doldursun</label>
       <label>Havuzda tutulacak konu sayısı <input type="number" id="rc-pool-target" min="3" max="40" step="1"></label>

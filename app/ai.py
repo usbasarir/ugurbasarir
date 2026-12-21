@@ -340,11 +340,15 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
     can_research = not DEMO and youtube.is_connected()
     if can_research and raw_text is None:
         try:
-            missing = [c["query"] for c in research.refresh_ref_channels() if c.get("error")]
+            chans = research.refresh_ref_channels()
+            missing = [c["query"] for c in chans if c.get("removed")]
+            moved = [c["query"] for c in chans if c.get("moved")]
             if missing:
-                notes.append("Bulunamayan referans kanal: " + ", ".join(missing)
-                             + ". Konu önerisi sayfasında @kullanıcıadı ya da kanal linkiyle düzelt.")
-            research_text = research.ref_summary()
+                notes.append("Bulunamayan kanallar listeden silindi: " + ", ".join(missing)
+                             + ". Gerekirse @kullanıcıadı ya da kanal linkiyle yeniden ekle.")
+            if moved:
+                notes.append("Yabancı olduğu için 'Konu alınacak kanallar' listesine taşındı: " + ", ".join(moved))
+            research_text = research.ref_summary() + "\n\n" + research.source_summary()
         except Exception as e:  # noqa: BLE001
             notes.append(f"Referans kanallar okunamadı: {e}")
         try:
@@ -437,6 +441,9 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
         if _is_dupe(it, known):
             dupes += 1
             continue
+        if can_research and any(research.is_saturated(v) for v in research.channel_matches(_name_of(it), "tr")):
+            dupes += 1  # Türk referans kanallardan biri son 1 yılda yapmış ya da 1 milyonu geçmiş
+            continue
         if (str(it.get("karar", "")).strip().lower().startswith("ele") or "kısa" in str(it.get("sure", "")).lower()
                 or not str(it.get("karakter", "")).strip()):
             continue
@@ -486,6 +493,16 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
                                   key=lambda v: v["views"], reverse=True)[:3]
             y["query_en"] = q_en
             it["_yt"] = y
+    # Konu alınacak kanallarda bu karakterin videosu varsa o da yabancıdaki kanıttır
+    for it in kept:
+        src = research.channel_matches(_name_of(it), "src") if can_research else []
+        if src:
+            y = it.get("_yt") or {"query": it.get("arama", ""), "top": [], "foreign": [], "gem": None,
+                                  "saturated": False, "blocker": None, "old_big": None, "max_views": 0}
+            seen = {v["id"] for v in y["foreign"]}
+            y["foreign"] = sorted(y["foreign"] + [v for v in src if v["id"] not in seen],
+                                  key=lambda v: v["views"], reverse=True)[:3]
+            it["_yt"] = y
     verified = can_research and not quota_hit
     if verified:
         # Kanıt şartı: yabancıda çok izlenmiş bir video ya da kanal normalinin çok üstünde tutmuş bir fırsat videosu
@@ -498,7 +515,8 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
     if quota_hit:
         notes.append("YouTube günlük arama kotası doldu; bazı öneriler YouTube'da kontrol edilemedi.")
     if dupes:
-        notes.append(f"{dupes} konu havuzda, kaldırdıkların arasında ya da kanalında zaten olduğu için atlandı.")
+        notes.append(f"{dupes} konu havuzda, kaldırdıkların arasında, kanalında ya da Türk referans kanallarda zaten "
+                     "olduğu için atlandı.")
 
     # İkinci göz: editör her adayı hikâye, merak, derinlik ve niş uyumuna göre ayrıca puanlar
     before = len(kept)
@@ -643,7 +661,7 @@ def check_topic(topic: str, provider: str | None = None) -> dict:
             lines += [f"- (yabancı) {v['title']} | {v['channel']} | {research._k(v['views'])}" for v in y["foreign"]]
             yt_text = "YOUTUBE'DA BU KONU (gerçek arama sonuçları):\n" + ("\n".join(lines) or "- Sonuç yok")
             if y["saturated"]:
-                yt_text += "\nUYGULAMA KARARI: Türkçe YouTube'da son yıllarda sınırın üstünde izlenmiş; doymuş say."
+                yt_text += "\nUYGULAMA KARARI: Türkçe YouTube'da son 1 yılda yapılmış ya da 1 milyonu geçmiş; doymuş say."
         except Exception as e:  # noqa: BLE001
             yt_text = f"(YouTube araması yapılamadı: {e})"
     system = f"""{load_prompt('konu-editoru')}

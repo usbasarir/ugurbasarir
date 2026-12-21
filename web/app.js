@@ -427,18 +427,25 @@ $("#c-btn").addEventListener("click", async () => {
 /* Referans kanallar */
 function loadRefChannels(r) {
   const s = STATE.settings || {};
-  $("#rc-list").value = s.reference_channels || ""; $("#rc-max").value = s.topic_max_views || 100000; $("#rc-ratio").value = s.gem_min_ratio || 5;
+  $("#rc-list").value = s.reference_channels || ""; $("#rc-src").value = s.source_channels || ""; $("#rc-ratio").value = s.gem_min_ratio || 5;
+  $("#rc-years").value = s.tr_recent_years || 1; $("#rc-old").value = s.tr_old_max_views || 1000000;
   $("#rc-pool-auto").checked = !!s.pool_auto; $("#rc-pool-target").value = s.pool_target || 15;
   if (!r) return;
-  $("#rc-status").innerHTML = r.error ? `<span class="down">${esc(r.error)}</span>` : r.channels.map((c) => c.error
-    ? `<div>⚠ <b>${esc(c.query)}</b>: ${esc(c.error)}. @kullanıcıadı ya da kanal linkiyle dene.</div>`
-    : `<div>✅ <b>${esc(c.query)}</b> → ${esc(c.title)} ${c.handle ? `(${esc(c.handle)})` : ""} · ${compact(c.subs)} abone · ${compact(c.video_count)} video</div>`).join("");
+  const row = (c) => c.error
+    ? `<div>🗑 <b>${esc(c.query)}</b>: bulunamadı, listeden silindi. Gerekirse @kullanıcıadı ya da kanal linkiyle yeniden ekle.</div>`
+    : `<div>✅ <b>${esc(c.query)}</b> → ${esc(c.title)} ${c.handle ? `(${esc(c.handle)})` : ""} · ${compact(c.subs)} abone · ${compact(c.video_count)} video${c.moved ? " · <b>yabancı olduğu için konu alınacak kanallara taşındı</b>" : ""}</div>`;
+  const tr = (r.channels || []).filter((c) => (c.kind || "tr") === "tr" && !c.moved), src = (r.channels || []).filter((c) => c.kind === "src" || c.moved);
+  $("#rc-status").innerHTML = r.error ? `<span class="down">${esc(r.error)}</span>`
+    : (tr.length ? `<div class="mt"><b>Türk kanallar (${tr.filter((c) => !c.error).length})</b></div>` + tr.map(row).join("") : "")
+    + (src.length ? `<div class="mt"><b>Konu alınacak kanallar (${src.filter((c) => !c.error).length})</b></div>` + src.filter((c, i, a) => a.findIndex((x) => x.query === c.query) === i).map(row).join("") : "");
 }
 $("#rc-check").addEventListener("click", async () => {
   STATE.settings = await api("/api/settings", { method: "POST", body: {
-    reference_channels: $("#rc-list").value, topic_max_views: +$("#rc-max").value || 100000, gem_min_ratio: +$("#rc-ratio").value || 5,
+    reference_channels: $("#rc-list").value, source_channels: $("#rc-src").value, gem_min_ratio: +$("#rc-ratio").value || 5,
+    tr_recent_years: +$("#rc-years").value || 1, tr_old_max_views: +$("#rc-old").value || 1000000,
     pool_auto: $("#rc-pool-auto").checked, pool_target: +$("#rc-pool-target").value || 15 } });
-  const r = await busy("Referans kanallar YouTube'da aranıyor…", () => api("/api/research/channels?refresh=true"));
+  const r = await busy("Kanallar YouTube'da aranıyor ve videoları çekiliyor (kanal çoksa bir dakika sürebilir)…", () => api("/api/research/channels?refresh=true"));
+  STATE.settings = await api("/api/settings");  // silinen / taşınan kanallar listelere yansısın
   loadRefChannels(r);
 });
 

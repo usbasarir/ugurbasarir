@@ -63,7 +63,13 @@ DEFAULTS: dict = {
     "topic_max_views": 100000,   # YouTube'da bundan fazla izlenmiş konu önerilmez
     "gem_min_ratio": 5,          # fırsat videosu: kanalının ortalamasının en az bu katı
     "min_depth_minutes": 15,     # hikâyenin malzemesi en az bu kadar dakikayı doldurmalı
-    "turkish_window_years": 2,   # Türkçe kanallarda bu kadar yıl içinde çok izlenmişse doymuş say
+    "turkish_window_years": 2,   # (eski ayar, artık kullanılmıyor)
+    # Türkçe doygunluk: son N yıl içinde Türkçe yapılmışsa ya da daha önce yapılıp şu kadar izlenmişse önerme
+    "tr_recent_years": 1,
+    "tr_recent_min_views": 10000,  # bundan az izlenmiş küçük videolar "yapılmış" sayılmaz
+    "tr_old_max_views": 1000000,
+    # Konu alınacak yabancı kanallar: videolarındaki hikâyeler doğrudan konu adayı
+    "source_channels": "",
 }
 
 # Ortam değişkenleri (.env ya da terminal) dosyadaki boş değerlerin yerine geçer.

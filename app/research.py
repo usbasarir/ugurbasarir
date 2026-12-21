@@ -4,7 +4,7 @@
   kanalın normalinin kaç katı tutmuş.
 - Fırsat avı: küçük kanalda normalinin çok üstünde tutmuş ama 100 binin altında kalmış videolar
   (ör. kanal ortalaması 3 bin, video 50 bin: konu potansiyelli ve henüz doymamış).
-- Doygunluk kontrolü: önerilen konu YouTube'da 100 binden fazla izlenmişse elenir.
+- Doygunluk kontrolü: konu Türkçe YouTube'da son 1 yılda yapılmışsa ya da daha önce yapılıp 1 milyonu geçmişse elenir.
 
 YouTube Data API kotası günde 10.000 birimdir; bir arama 100 birim. Aramalar 7 gün önbellekte tutulur.
 """
@@ -32,11 +32,27 @@ def _old(ts: str | None, ttl: timedelta) -> bool:
     return not ts or _now() - datetime.fromisoformat(ts) > ttl
 
 
+def _split(v: str) -> list[str]:
+    out = []
+    for x in re.split(r"[,\n]", v or ""):
+        x = x.strip()
+        if x and x.lower() not in [o.lower() for o in out]:
+            out.append(x)
+    return out
+
+
 def settings() -> dict:
     s = load_settings()
     return {"max_views": int(s.get("topic_max_views") or 100_000),
             "gem_ratio": float(s.get("gem_min_ratio") or 5),
-            "channels": [x.strip() for x in re.split(r"[,\n]", s.get("reference_channels") or "") if x.strip()]}
+            "recent_years": float(s.get("tr_recent_years") or 1),
+            "recent_min": int(s.get("tr_recent_min_views") or 10_000),
+            "old_max": int(s.get("tr_old_max_views") or 1_000_000),
+            "channels": _split(s.get("reference_channels")),
+            "sources": _split(s.get("source_channels"))}
+
+
+KIND_KEY = {"tr": "reference_channels", "src": "source_channels"}
 
 
 # ---------------------------------------------------------------- referans kanallar
@@ -70,40 +86,69 @@ def _resolve(api, q: str) -> dict | None:
             "handle": c["snippet"].get("customUrl", ""),
             "uploads": c["contentDetails"]["relatedPlaylists"]["uploads"],
             "subs": int(st.get("subscriberCount", 0) or 0), "views": int(st.get("viewCount", 0) or 0),
-            "video_count": int(st.get("videoCount", 0) or 0), "fetched_at": _now().isoformat()}
+            "video_count": int(st.get("videoCount", 0) or 0), "fetched_at": _now().isoformat(),
+            "_country": (c["snippet"].get("country") or "").upper(),
+            "_lang": (c["snippet"].get("defaultLanguage") or "").lower()}
+
+
+def _channel_is_turkish(ch: dict) -> bool:
+    if ch.get("_country") == "TR" or ch.get("_lang", "").startswith("tr"):
+        return True
+    titles = [r["title"] for r in db.rows("SELECT title FROM ref_videos WHERE channel_id=? "
+                                          "ORDER BY published_at DESC LIMIT 30", (ch["channel_id"],))]
+    return bool(titles) and sum(is_turkish({"title": t}) for t in titles) >= len(titles) / 2
+
+
+def _save_list(kind: str, items: list[str]) -> None:
+    from .config import save_settings
+    save_settings({KIND_KEY[kind]: ", ".join(items)})
 
 
 def refresh_ref_channels(force: bool = False, max_videos: int = 300) -> list[dict]:
-    """Referans kanalları bulur ve son videolarını (en fazla 300) günceller. Kota: kanal başına ~15 birim."""
-    wanted = settings()["channels"]
-    if not wanted:
-        return []
-    api = _data_api()
+    """Türk referans kanallarını ve konu alınacak yabancı kanalları günceller. Bulunamayan kanal listeden
+    silinir; Türk listesine yazılmış yabancı kanal konu kaynağı listesine taşınır."""
+    out = _refresh("tr", force, max_videos)
+    out += _refresh("src", force, max_videos)
+    return out
+
+
+def _refresh(kind: str, force: bool, max_videos: int) -> list[dict]:
+    cfg = settings()
+    wanted = cfg["channels"] if kind == "tr" else cfg["sources"]
+    api = _data_api() if wanted else None
     known = {r["query"]: r for r in db.rows("SELECT * FROM ref_channels")}
-    out = []
+    out, missing, moved = [], [], []
     for q in wanted:
         ch = known.get(q)
         if not ch or force or _old(ch["fetched_at"], REF_TTL):
-            miss = db.get_meta("ref_missing:" + q)
-            if not force and not _old(miss, REF_TTL):  # yakın zamanda bulunamadı; kota harcama
-                out.append({"query": q, "error": "Kanal bulunamadı"})
-                continue
             fresh = _resolve(api, q)
             if not fresh:
-                db.set_meta("ref_missing:" + q, _now().isoformat())
-                out.append({"query": q, "error": "Kanal bulunamadı"})
+                missing.append(q)
+                out.append({"query": q, "kind": kind, "error": "Kanal bulunamadı", "removed": True})
                 continue
             ch = fresh
             _fetch_ref_videos(api, ch, max_videos)
+            if kind == "tr" and not _channel_is_turkish(ch):
+                moved.append(q)
+            ch["kind"] = "src" if q in moved else kind
             with db.tx() as c:
                 c.execute("DELETE FROM ref_channels WHERE query=? OR channel_id=?", (q, ch["channel_id"]))
-                c.execute("INSERT INTO ref_channels VALUES (:channel_id,:query,:title,:handle,:uploads,:subs,"
-                          ":views,:video_count,:fetched_at)", ch)
+                c.execute("INSERT INTO ref_channels(channel_id, query, title, handle, uploads, subs, views, "
+                          "video_count, fetched_at, kind) VALUES (:channel_id,:query,:title,:handle,:uploads,"
+                          ":subs,:views,:video_count,:fetched_at,:kind)", ch)
+        ch = dict(ch)
+        ch.pop("_country", None), ch.pop("_lang", None)
+        ch["moved"] = q in moved
         out.append(ch)
+    if missing or moved:
+        _save_list(kind, [q for q in wanted if q not in missing and q not in moved])
+    if moved:
+        _save_list("src", settings()["sources"] + moved)
     # Listeden çıkarılan kanalları unut
     ids = [c["channel_id"] for c in out if c.get("channel_id")]
     with db.tx() as c:
-        c.execute(f"DELETE FROM ref_channels WHERE channel_id NOT IN ({','.join('?' * len(ids)) or 'NULL'})", ids)
+        c.execute(f"DELETE FROM ref_channels WHERE COALESCE(kind,'tr')=? AND channel_id NOT IN "
+                  f"({','.join('?' * len(ids)) or 'NULL'})", (kind, *ids))
     return out
 
 
@@ -127,15 +172,22 @@ def _fetch_ref_videos(api, ch: dict, max_videos: int) -> None:
                            int(v.get("statistics", {}).get("viewCount", 0) or 0), now))
 
 
+def _long_videos(channel_id: str) -> list[dict]:
+    return db.rows("SELECT * FROM ref_videos WHERE channel_id=? AND duration_sec>=? ORDER BY published_at DESC",
+                   (channel_id, LONG_MIN_SEC))
+
+
 def ref_summary(per_channel_top: int = 15, per_channel_titles: int = 120) -> str:
-    """Yapay zekâya: referans kanalların uzun videoları, normalleri ve en çok tutanları."""
-    chans = db.rows("SELECT * FROM ref_channels ORDER BY subs DESC")
+    """Yapay zekâya: Türk referans kanalların uzun videoları (neyin yapıldığı, neyin tuttuğu)."""
+    cfg = settings()
+    chans = db.rows("SELECT * FROM ref_channels WHERE COALESCE(kind,'tr')='tr' ORDER BY subs DESC")
     if not chans:
         return ""
-    out = ["REFERANS KANALLAR (YouTube'dan gerçek rakamlar; sadece 4 dakikadan uzun videolar):"]
+    out = [f"TÜRK REFERANS KANALLAR (YouTube'dan gerçek rakamlar; sadece 4 dakikadan uzun videolar). KURAL: Burada "
+           f"son {cfg['recent_years']:g} yıl içinde yapılmış ya da {_k(cfg['old_max'])} izlenmeyi geçmiş bir konuyu "
+           "önerme; daha eski ve az izlenmişse yeniden yapılabilir."]
     for ch in chans:
-        vs = db.rows("SELECT * FROM ref_videos WHERE channel_id=? AND duration_sec>=? ORDER BY published_at DESC",
-                     (ch["channel_id"], LONG_MIN_SEC))
+        vs = _long_videos(ch["channel_id"])
         if not vs:
             continue
         med = statistics.median([v["views"] for v in vs]) or 1
@@ -143,9 +195,42 @@ def ref_summary(per_channel_top: int = 15, per_channel_titles: int = 120) -> str
         top = sorted(vs, key=lambda v: v["views"], reverse=True)[:per_channel_top]
         out.append("En çok tutanlar (izlenme, kanal normalinin kaç katı, yayın tarihi):")
         out += [f"- {v['title']} | {_k(v['views'])} | {v['views'] / med:.1f}x | {v['published_at'][:10]}" for v in top]
-        out.append("Yaptıkları konular (yeniden eskiye; bunları aynı açıyla önerme, çok eskiyse ya da açı farklıysa belirt):")
+        out.append("Yaptıkları konular (yeniden eskiye):")
         out += [f"- {v['published_at'][:10]} | {v['title']} | {_k(v['views'])}" for v in vs[:per_channel_titles]]
     return "\n".join(out)
+
+
+def source_summary(per_channel: int = 25) -> str:
+    """Yapay zekâya: konu alınacak yabancı kanalların en çok tutan uzun videoları (konu adayları)."""
+    chans = db.rows("SELECT * FROM ref_channels WHERE kind='src' ORDER BY subs DESC")
+    if not chans:
+        return ""
+    out = ["KONU ALINACAK YABANCI KANALLAR (YouTube'dan gerçek rakamlar). Bu videolardaki hikâyeler doğrudan konu "
+           "adayıdır: nişe uyan, tek bir karakterin büyük bir sistemi alt ettiği ve Türkçede yapılmamış olanları seç; "
+           "\"kanit\" alanına bu videoyu yaz. Kanal normalinin çok üstünde tutanlar en güçlü adaylardır."]
+    for ch in chans:
+        vs = _long_videos(ch["channel_id"])
+        if not vs:
+            continue
+        med = statistics.median([v["views"] for v in vs]) or 1
+        out.append(f"\n## {ch['title']} ({_k(ch['subs'])} abone, uzun video medyanı {_k(med)})")
+        top = sorted(vs, key=lambda v: (v["views"] / med, v["views"]), reverse=True)[:per_channel]
+        out += [f"- \"{v['title']}\" | {_k(v['views'])} | {v['views'] / med:.1f}x | {v['published_at'][:10]}"
+                for v in top]
+    return "\n".join(out)
+
+
+def channel_matches(name: str, kind: str) -> list[dict]:
+    """Karakter adının geçtiği referans (tr) ya da kaynak (src) kanal videoları."""
+    from .ai import _norm
+    n = _norm(name)
+    if len(n) < 6 or len(n.split()) < 2:
+        return []
+    rows = db.rows("SELECT v.*, c.title AS channel FROM ref_videos v JOIN ref_channels c ON c.channel_id=v.channel_id "
+                   "WHERE COALESCE(c.kind,'tr')=? AND v.duration_sec>=?", (kind, LONG_MIN_SEC))
+    return [{"id": r["video_id"], "title": r["title"], "channel": r["channel"], "views": r["views"],
+             "published": r["published_at"][:10], "long": True}
+            for r in rows if n in _norm(r["title"])]
 
 
 # ---------------------------------------------------------------- YouTube araması
@@ -289,18 +374,26 @@ def is_turkish(v: dict) -> bool:
     return bool(TR_CHARS.search(t) or len(TR_WORDS.findall(t)) >= 2)
 
 
+def is_saturated(v: dict, cfg: dict | None = None) -> bool:
+    """Türkçe video konuyu "yapılmış" sayar mı: son N yıl içinde (küçük videolar hariç) ya da daha eskiyse
+    sınırın (1 milyon) üstünde izlenmişse."""
+    cfg = cfg or settings()
+    since = (_now() - timedelta(days=365 * cfg["recent_years"])).date().isoformat()
+    if v["published"] >= since:
+        return v["views"] >= cfg["recent_min"]
+    return v["views"] >= cfg["old_max"]
+
+
 def check_saturation(query: str, query_en: str | None = None) -> dict:
-    """Konu YouTube'da ne kadar yapılmış. Ölçü Türkçe YouTube: son birkaç yılda bir Türkçe videoda sınırı
-    geçmişse doymuş sayılır. Yabancıda çok izlenmiş olması iyi işarettir, eleme sebebi değildir."""
+    """Konu Türkçe YouTube'da yapılmış mı: son 1 yılda yapılmışsa ya da daha önce yapılıp 1 milyonu geçmişse
+    doymuş sayılır. Yabancıda çok izlenmiş olması iyi işarettir, eleme sebebi değildir."""
     cfg = settings()
-    years = float(load_settings().get("turkish_window_years") or 2)
-    since = (_now() - timedelta(days=365 * years)).date().isoformat()
     own = _own_channel_id()
     rs = [v for v in search(query, max_results=15) if v["long"] and v["channel_id"] != own]
     tr = sorted([v for v in rs if is_turkish(v)], key=lambda v: v["views"], reverse=True)
     foreign = sorted([v for v in rs if not is_turkish(v)], key=lambda v: v["views"], reverse=True)
-    recent_big = [v for v in tr if v["views"] > cfg["max_views"] and v["published"] >= since]
-    old_big = [v for v in tr if v["views"] > cfg["max_views"] and v["published"] < since]
+    blockers = [v for v in tr if is_saturated(v, cfg)]
+    old_big = [v for v in tr if not is_saturated(v, cfg) and v["views"] > cfg["max_views"]]
     gem = next((v for v in sorted(tr, key=lambda v: v["ratio"] or 0, reverse=True)
                 if v["ratio"] and v["ratio"] >= cfg["gem_ratio"] and v["views"] <= cfg["max_views"]), None)
     if query_en:
@@ -308,7 +401,7 @@ def check_saturation(query: str, query_en: str | None = None) -> dict:
         foreign = sorted(foreign + [v for v in foreign_check(query_en) if v["id"] not in seen],
                          key=lambda v: v["views"], reverse=True)
     return {"query": query, "max_views": tr[0]["views"] if tr else 0, "top": tr[:3], "foreign": foreign[:3],
-            "gem": gem, "saturated": bool(recent_big), "blocker": recent_big[0] if recent_big else None,
+            "gem": gem, "saturated": bool(blockers), "blocker": blockers[0] if blockers else None,
             "old_big": old_big[0] if old_big else None}
 
 
