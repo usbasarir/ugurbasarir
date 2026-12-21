@@ -74,13 +74,17 @@ def _resolve(api, q: str) -> dict | None:
         items = api.channels().list(part=part, id=cid).execute().get("items", [])
     elif handle:
         items = api.channels().list(part=part, forHandle=handle).execute().get("items", [])
-    if not items:  # adla ara (100 birim)
-        r = api.search().list(part="snippet", q=q0, type="channel", maxResults=1).execute().get("items", [])
-        if r:
-            items = api.channels().list(part=part, id=r[0]["snippet"]["channelId"]).execute().get("items", [])
+    by_name = not m and not cid and not q0.startswith("@")
+    if not items or by_name:
+        # Adla yazıldıysa aynı kullanıcı adına sahip küçük bir kanala takılmasın: adla da ara (100 birim),
+        # abonesi en çok olanı seç
+        r = api.search().list(part="snippet", q=q0, type="channel", maxResults=3).execute().get("items", [])
+        ids = [x["snippet"]["channelId"] for x in r if x.get("snippet", {}).get("channelId")]
+        if ids:
+            items += api.channels().list(part=part, id=",".join(ids)).execute().get("items", [])
     if not items:
         return None
-    c = items[0]
+    c = max(items, key=lambda c: int(c.get("statistics", {}).get("subscriberCount", 0) or 0))
     st = c.get("statistics", {})
     return {"channel_id": c["id"], "query": q, "title": c["snippet"]["title"],
             "handle": c["snippet"].get("customUrl", ""),
