@@ -205,7 +205,8 @@ def auto_profile(body: dict = Body(default={})):
 @app.post("/api/topics/suggest")
 def suggest(body: dict = Body(...)):
     return ai.suggest_topics(body.get("provider"), int(body.get("count", 8)), body.get("format", "karışık"),
-                             body.get("extra", ""), body.get("search"), body.get("raw_text"))
+                             body.get("extra", ""), body.get("search"), body.get("raw_text"),
+                             bool(body.get("prompt_only")))
 
 
 @app.get("/api/topics")

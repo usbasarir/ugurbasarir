@@ -408,12 +408,32 @@ async function loadPackages() {
 
 /* ---------------------------------------------------------------- konular */
 $("#t-btn").addEventListener("click", async () => {
-  const p = "gemini";
-  const r = await busy(`Gemini ve YouTube araştırması: konu aranıyor, sonra editör puanlıyor (birkaç dakika sürebilir)…`, () => api("/api/topics/suggest", { method: "POST", body: {
-    provider: p, count: +$("#t-count").value, format: $("#t-format").value, extra: $("#t-extra").value, search: $("#t-search").checked } }));
+  const r = await busy(`Gemini ve YouTube araştırması: konu aranıyor, sonra editör puanlıyor (birkaç dakika sürebilir)…`, () => api("/api/topics/suggest", { method: "POST", body: topicBody() }));
   if (r.raw) { $("#c-result").innerHTML = md(r.raw); toast("Yanıt liste biçiminde gelmedi; sağdaki kutuda gösterildi."); }
+  showTopicNotes(r);
+  topicView = ""; $$("#t-view button").forEach((x) => x.classList.toggle("active", x.dataset.s === ""));
+  loadTopics();
+});
+let manualPrompt = "";
+const topicBody = () => ({ provider: "gemini", count: +$("#t-count").value, format: $("#t-format").value, extra: $("#t-extra").value, search: $("#t-search").checked });
+function showTopicNotes(r) {
   $("#t-notes").innerHTML = (r.notes || []).map((n) => `<div>• ${esc(n)}</div>`).join("");
   $("#t-notes").hidden = !(r.notes || []).length;
+}
+$("#t-app").addEventListener("click", async () => {
+  const r = await busy("YouTube araştırması yapılıyor, Gemini prompt'u hazırlanıyor…", () => api("/api/topics/suggest", { method: "POST", body: { ...topicBody(), prompt_only: true } }));
+  manualPrompt = r.prompt; showTopicNotes(r);
+  $("#t-manual").hidden = false; $("#tm-answer").value = "";
+  try { await navigator.clipboard.writeText(manualPrompt); toast("Prompt kopyalandı: Gemini'ye yapıştır.", true); } catch { /* düğmeyle kopyalanır */ }
+  $("#t-manual").scrollIntoView({ behavior: "smooth", block: "center" });
+});
+$("#tm-copy").addEventListener("click", async () => { await navigator.clipboard.writeText(manualPrompt); toast("Prompt kopyalandı.", true); });
+$("#tm-close").addEventListener("click", () => { $("#t-manual").hidden = true; });
+$("#tm-run").addEventListener("click", async () => {
+  const text = $("#tm-answer").value.trim(); if (!text) return toast("Önce Gemini'nin cevabını yapıştır.");
+  const r = await busy("Cevap işleniyor: YouTube'da Türkçe eleme ve yabancıda kanıt kontrolü…", () => api("/api/topics/suggest", { method: "POST", body: { ...topicBody(), raw_text: text } }));
+  showTopicNotes(r); $("#t-manual").hidden = true;
+  toast(r.items?.length ? `${r.items.length} konu havuza eklendi.` : "Bu cevaptan kontrolleri geçen konu çıkmadı.", !!r.items?.length);
   topicView = ""; $$("#t-view button").forEach((x) => x.classList.toggle("active", x.dataset.s === ""));
   loadTopics();
 });

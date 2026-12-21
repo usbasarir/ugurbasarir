@@ -97,14 +97,20 @@
     <div class="card">
       <h3>Havuza konu bul</h3>
       <div class="form">
-        <label>Yapay zekâ <input value="Gemini (konu sadece Gemini'yle aranır)" disabled></label>
         <label>Kaç tane <input type="number" id="t-count" value="10" min="1" max="20"></label>
         <label>Format <select id="t-format"><option>sadece uzun video</option><option>karışık</option><option>sadece Shorts</option></select></label>
         <label class="full">Ek istek (isteğe bağlı) <input id="t-extra" placeholder="ör. 90'larda geçen dolandırıcılık hikâyeleri"></label>
         <label class="check"><input type="checkbox" id="t-search" checked> Gemini Google Arama'ya da baksın (gündem, başka kanallar)</label>
       </div>
-      <div class="row gap"><button class="primary" id="t-btn">Konu bul</button><button class="ghost" id="t-guide">Konu editörü talimatını düzenle</button></div>
+      <div class="row gap"><button class="primary" id="t-app">Gemini uygulamasıyla bul</button><button id="t-btn" title="Ücretsiz Gemini API anahtarıyla; Google yoğunken cevap vermeyebilir">Otomatik bul (API)</button><button class="ghost" id="t-guide">Konu editörü talimatını düzenle</button></div>
       <p class="muted small">Nasıl çalışır: referans kanallara, Türkçe "fırsat videolarına" ve yabancıda çok izlenmiş hikâyelere bakılır; yapay zekâ nişine uyan konuları yazar. Her konu YouTube'da aranır: Türkçede yapılmış ya da yabancıda kanıtı olmayan elenir. Sonra ayrı bir <b>editör</b> her konuyu hikâye, merak, derinlik ve niş uyumuna göre puanlar; birinde bile zayıf olan elenir. Geçenler havuza eklenir. Bir tur YouTube'un günlük ücretsiz kotasının yaklaşık beşte birini kullanır.</p>
+      <div id="t-manual" class="manual mt" hidden>
+        <div class="row between"><b>1. Prompt'u kopyala, Gemini'ye yapıştır</b><span class="row gap"><button class="small primary" id="tm-copy">Prompt'u kopyala</button><a class="small" href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini'yi aç ↗</a></span></div>
+        <p class="muted small">Gemini'de en güçlü modeli (Pro / Thinking) seç. Cevap bitince tamamını kopyala.</p>
+        <b>2. Gemini'nin cevabını buraya yapıştır</b>
+        <textarea id="tm-answer" rows="5" placeholder="Gemini'nin cevabının tamamı (```json ... ``` dahil)"></textarea>
+        <div class="row gap mt"><button class="primary" id="tm-run">Cevabı işle ve havuza ekle</button><button class="ghost" id="tm-close">Kapat</button></div>
+      </div>
       <div id="t-notes" class="small mt" hidden></div>
     </div>
     <div class="card">

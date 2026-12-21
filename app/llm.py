@@ -138,13 +138,17 @@ def _gemini_pick(names: list[str]) -> list[str]:
     return sorted(names, key=score, reverse=True)
 
 
+GEMINI_TIMEOUT_MS = 180_000
+
+
 def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
     from google import genai
     from google.genai import errors, types
 
     if not s["gemini_key"]:
         raise LLMError("Gemini API anahtarı girilmemiş (Ayarlar). aistudio.google.com'dan ücretsiz alınır.")
-    client = genai.Client(api_key=s["gemini_key"])
+    # Yoğunlukta Google bazen hiç cevap vermeden bekletiyor: süre dolunca sıradaki modele geç
+    client = genai.Client(api_key=s["gemini_key"], http_options=types.HttpOptions(timeout=GEMINI_TIMEOUT_MS))
     try:
         auto = _gemini_pick(_gemini_models(client))
     except errors.APIError as e:
@@ -161,7 +165,7 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
         seen_fam.add(fam)
         candidates.append(m)
     candidates = candidates[:6]
-    last, busy = None, 0
+    last, busy, timeouts = None, 0, 0
     for model in candidates:
         use_search = bool(search)
         for attempt in range(3):
@@ -188,6 +192,11 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
                 if code in (429, 500, 502, 503, 504):
                     busy += 1
                 break  # sıradaki modele geç
+            except Exception as e:  # noqa: BLE001  (zaman aşımı / bağlantı koptu)
+                if "timeout" not in type(e).__name__.lower() and "timed out" not in str(e).lower():
+                    raise
+                timeouts += 1
+                break
     if last is not None and getattr(last, "code", None) in (429, 500, 502, 503, 504):
         # Limit ya da yoğunluk: iş (ayar açıksa) Claude / ChatGPT'ye devredilir
         code = getattr(last, "code", "")
@@ -195,6 +204,9 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
                else "Google sunucuları yoğun")
         raise LimitError(f"Gemini cevap veremedi: {why}. {len(candidates)} Gemini modeli denendi. Birkaç dakika "
                          f"sonra tekrar dene. Ayrıntı: {str(last)[:300]}")
+    if timeouts and last is None:
+        raise LimitError(f"Gemini cevap veremedi: Google sunucuları yoğun, {timeouts} model "
+                         f"{GEMINI_TIMEOUT_MS // 60000} dakika içinde cevap vermedi. Birkaç dakika sonra tekrar dene.")
     raise LLMError(f"Gemini yanıt vermedi: {last}")
 
 

@@ -302,3 +302,5 @@ pre.prompt { white-space: pre-wrap; font-size: 12px; background: var(--surface-2
 .modal-box textarea { width: 100%; box-sizing: border-box; }
 #af-switch:empty { display: none; }
 .topic .editor{margin:6px 0 4px;display:flex;flex-direction:column;gap:4px}
+.manual{border:1px solid var(--accent,#0a84ff);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.manual textarea{width:100%}

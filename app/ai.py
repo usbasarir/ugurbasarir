@@ -172,6 +172,10 @@ def _recent_examples(n: int = 10) -> str:
             + "\n".join(lines))
 
 
+DEFAULT_EN_QUERIES = ["man who scammed a bank", "con artist true story", "hacker who outsmarted",
+                      "lottery loophole true story", "casino cheat true story"]
+
+
 def _search_queries(provider: str, n: int = 6) -> dict:
     """Fırsat avı için YouTube aramaları: {"tr": [...], "en": [...]}. Türkçeler profildeki listeden ya da yapay
     zekâdan; İngilizceler her zaman yapay zekâdan (nişin İngilizce YouTube'daki karşılığı)."""
@@ -190,7 +194,8 @@ def _search_queries(provider: str, n: int = 6) -> dict:
                 return c
         except (ValueError, AttributeError):
             pass
-    r = llm.ask(provider, "Kısa ve net cevap ver. Sadece JSON.",
+    try:
+        r = llm.ask(provider, "Kısa ve net cevap ver. Sadece JSON.",
                 f"""Bu YouTube kanalının nişi:\n{nis or ', '.join(own)}\n
 Bu nişte fırsat videoları bulmak için YouTube arama ifadeleri yaz:
 - "tr": {n} Türkçe arama (Türkçe YouTube için)
@@ -198,7 +203,9 @@ Bu nişte fırsat videoları bulmak için YouTube arama ifadeleri yaz:
   scammed a bank", "hacker who outsmarted", "con artist true story")
 Her biri 2-5 kelime, nişin farklı bir köşesini tarasın, genel kelime olmasın.
 Yanıt: ```json {{"tr": ["..."], "en": ["..."]}}```""", search=False, never=TOPIC_NEVER)
-    data = _parse_json_obj(r["text"])
+        data = _parse_json_obj(r["text"])
+    except llm.LLMError:  # Gemini meşgul: varsayılan aramalarla devam (kaydedilmez, sonra tekrar denenir)
+        return {"tr": own[:8], "en": DEFAULT_EN_QUERIES}
     if not isinstance(data, dict):
         data = {"tr": data if isinstance(data, list) else [], "en": []}
     clean = lambda xs: [str(q) for q in (xs or []) if isinstance(q, str) and q.strip()]
@@ -256,6 +263,24 @@ Her aday için 1-10 arası, dürüst puanla (7 vasat demek; 9-10 nadir):
 - "karar": "Geç" ya da "Ele". Herhangi bir puan 7'nin altındaysa, kanal bu konuyu ya da çok benzerini zaten
   yaptıysa ya da kanal sahibinin kaldırdığı / beğenmediği konulara benziyorsa "Ele".
 - "not": Tek cümle, Türkçe: neden geçti ya da neden elendi."""
+
+
+def _self_editor(cands: list[dict], min_score: float) -> list[dict]:
+    out = []
+    for it in cands:
+        e = it.get("editor") if isinstance(it.get("editor"), dict) else None
+        if not e:
+            continue  # editör puanı yazılmamış konu geçmez
+        try:
+            sc = {k: float(e.get(k) or 0) for k in ("hikaye", "merak", "derinlik", "nis")}
+        except (TypeError, ValueError):
+            continue
+        avg = round(sum(sc.values()) / 4, 1)
+        if min(sc.values()) < 7 or avg < min_score:
+            continue
+        it["editor"] = sc | {"ort": avg, "not": str(e.get("not", "")).strip(), "model": "Gemini uygulaması"}
+        out.append(it)
+    return out
 
 
 def _editor_check(provider: str, cands: list[dict], min_score: float) -> tuple[list[dict], str | None]:
@@ -325,9 +350,11 @@ Yanıtını SADECE şu biçimde ver (```json bloğu içinde), her aday için bir
 
 
 def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "karışık",
-                   extra: str = "", search: bool | None = None, raw_text: str | None = None) -> dict:
-    """raw_text: yapay zekâ meşgulken Uğur prompt'u Gemini / ChatGPT uygulamasına kendisi verip cevabı
-    yapıştırdıysa o cevap; kontroller (derinlik, puan, Türkçe doygunluk, kanıt) aynen uygulanır."""
+                   extra: str = "", search: bool | None = None, raw_text: str | None = None,
+                   prompt_only: bool = False) -> dict:
+    """prompt_only: araştırmayı yapıp Gemini uygulamasına yapıştırılacak prompt'u döndürür.
+    raw_text: Uğur prompt'u Gemini uygulamasına verip cevabı yapıştırdıysa o cevap; kontroller (derinlik, puan,
+    Türkçe doygunluk, kanıt) aynen uygulanır, editör puanı olarak Gemini'nin kendi verdiği sert puan kullanılır."""
     from . import research, youtube
     from .config import DEMO
 
@@ -423,10 +450,17 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
   "malzeme_dk": sayı,
   "sahneler": ["sahne 1", "sahne 2", "..."],
   "arama": "YouTube araması (Türkçe)",
-  "arama_en": "aynı aramanın İngilizcesi"
+  "arama_en": "aynı aramanın İngilizcesi",
+  "editor": {{"hikaye": 1-10, "merak": 1-10, "derinlik": 1-10, "nis": 1-10, "not": "tek cümle"}}
 }}],
- "ozet": "En güçlü üç konu sırayla ve net önerin (Markdown, kısa)"}}"""
-    r = ({"text": raw_text, "model": "Elle yapıştırılan cevap"} if raw_text is not None
+ "ozet": "En güçlü üç konu sırayla ve net önerin (Markdown, kısa)"}}
+
+SON ADIM, "editor" ALANI: Listeyi yazdıktan sonra her konuyu aşağıdaki gözle yeniden puanla ve bu puanları
+"editor" alanına yaz. 7'nin altında puan alan konuyu listeden tamamen çıkar.
+{EDITOR_RULES}"""
+    if prompt_only:
+        return {"prompt": f"# TALİMATLAR\n{system}\n\n# GÖREV\n{user}", "notes": notes}
+    r = ({"text": raw_text, "model": "Gemini uygulaması (elle yapıştırıldı)"} if raw_text is not None
          else llm.ask(provider, system, user, search=search, never=TOPIC_NEVER))
     data = _parse_json_obj(r["text"])
     items = (data.get("konular") if isinstance(data, dict) else data) or []
@@ -518,9 +552,10 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
         notes.append(f"{dupes} konu havuzda, kaldırdıkların arasında, kanalında ya da Türk referans kanallarda zaten "
                      "olduğu için atlandı.")
 
-    # İkinci göz: editör her adayı hikâye, merak, derinlik ve niş uyumuna göre ayrıca puanlar
+    # İkinci göz: editör her adayı hikâye, merak, derinlik ve niş uyumuna göre ayrıca puanlar.
+    # Elle yapıştırılan cevapta Gemini'nin aynı cevapta verdiği editör puanı kullanılır (API'ye gidilmez).
     before = len(kept)
-    kept, err = _editor_check(provider, kept, min_score)
+    kept, err = (_self_editor(kept, min_score), None) if raw_text is not None else _editor_check(provider, kept, min_score)
     if err:
         notes.append(f"Editör kontrolü yapılamadı ({err}); bu turdaki konular editör puanı olmadan eklendi.")
     elif before > len(kept):
