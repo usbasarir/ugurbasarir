@@ -230,6 +230,42 @@ def _norm(s: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9 ]", " ", "".join(ch for ch in s if not unicodedata.combining(ch))).split())
 
 
+def _num(v) -> float | None:
+    """"8", "8/10", "8,5", "~22 dk" → sayı; okunamazsa None."""
+    if isinstance(v, (int, float)):
+        return float(v)
+    m = re.search(r"\d+(?:[.,]\d+)?", str(v or ""))
+    return float(m.group(0).replace(",", ".")) if m else None
+
+
+def _done_video(it: dict) -> str:
+    """Konu kanalın kendi videolarından birinde (başlık, açıklama, etiket) geçiyorsa o videonun başlığı."""
+    from .research import mentions, name_tokens
+    toks = name_tokens(_name_of(it))
+    if not toks:
+        return ""
+    for v in db.rows("SELECT title, description, tags FROM videos"):
+        if mentions(f"{v['title']} {v.get('description') or ''} {v.get('tags') or ''}", toks):
+            return v["title"]
+    return ""
+
+
+def _done_text() -> str:
+    """Kanalın bütün herkese açık uzun videoları, kim/ne anlattığı açıklamadan: bunlar asla önerilmez."""
+    vs = [v for v in stats.videos(ctype="long") if v.get("privacy") in ("public", "")]
+    if not vs:
+        return ""
+    lines = []
+    for v in vs:
+        d = db.one("SELECT description FROM videos WHERE id=?", (v["id"],))
+        desc = " ".join(((d or {}).get("description") or "").split())[:220]
+        lines.append(f"- {v['title']} — {desc}")
+    return ("KANALIN YAPTIĞI VİDEOLAR (başlık — açıklama). Bu videolarda anlatılan kişileri ve olayları ASLA "
+            "önerme; başlıkta adı geçmese bile açıklamadan kimi anlattığını çıkar (ör. silikon maskeli sahte "
+            "bakan, sahte prens, doktoralı banka soyguncusu). Her konu için \"kanalda_var\" alanına, bu listedeki "
+            "bir videoyla aynı kişi/olaysa o videonun başlığını yaz; değilse boş bırak.\n" + "\n".join(lines))
+
+
 def _known_topics() -> list[str]:
     """Havuzdaki, kaydedilen, kaldırılan bütün konular ve kanalın kendi videoları (tekrar önerilmesin)."""
     rows = db.rows("SELECT title FROM topics") + db.rows("SELECT title FROM videos")
@@ -265,18 +301,17 @@ Her aday için 1-10 arası, dürüst puanla (7 vasat demek; 9-10 nadir):
 - "not": Tek cümle, Türkçe: neden geçti ya da neden elendi."""
 
 
-def _self_editor(cands: list[dict], min_score: float) -> list[dict]:
+def _self_editor(cands: list[dict], min_score: float, drop=lambda it, r: None) -> list[dict]:
     out = []
     for it in cands:
         e = it.get("editor") if isinstance(it.get("editor"), dict) else None
         if not e:
-            continue  # editör puanı yazılmamış konu geçmez
-        try:
-            sc = {k: float(e.get(k) or 0) for k in ("hikaye", "merak", "derinlik", "nis")}
-        except (TypeError, ValueError):
+            drop(it, "editör puanı yazılmamış")
             continue
+        sc = {k: _num(e.get(k)) or 0 for k in ("hikaye", "merak", "derinlik", "nis")}
         avg = round(sum(sc.values()) / 4, 1)
         if min(sc.values()) < 7 or avg < min_score:
+            drop(it, "editör puanı düşük: " + ", ".join(f"{k} {v:g}" for k, v in sc.items()))
             continue
         it["editor"] = sc | {"ort": avg, "not": str(e.get("not", "")).strip(), "model": "Gemini uygulaması"}
         out.append(it)
@@ -410,6 +445,8 @@ GERİ BİLDİRİMLER (uygulamadaki 👍/👎, yorumlar, kaydedilen ve kaldırıl
 
 {_pool_text()}
 
+{_done_text()}
+
 {_recent_examples()}
 
 {_latest_report(5000) or "(Henüz kanal raporu yok.)"}
@@ -451,6 +488,7 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
   "sahneler": ["sahne 1", "sahne 2", "..."],
   "arama": "YouTube araması (Türkçe)",
   "arama_en": "aynı aramanın İngilizcesi",
+  "kanalda_var": "",
   "editor": {{"hikaye": 1-10, "merak": 1-10, "derinlik": 1-10, "nis": 1-10, "not": "tek cümle"}}
 }}],
  "ozet": "En güçlü üç konu sırayla ve net önerin (Markdown, kısa)"}}
@@ -462,35 +500,57 @@ SON ADIM, "editor" ALANI: Listeyi yazdıktan sonra her konuyu aşağıdaki gözl
         return {"prompt": f"# TALİMATLAR\n{system}\n\n# GÖREV\n{user}", "notes": notes}
     r = ({"text": raw_text, "model": "Gemini uygulaması (elle yapıştırıldı)"} if raw_text is not None
          else llm.ask(provider, system, user, search=search, never=TOPIC_NEVER))
+    db.set_meta("last_topic_answer", r["text"][:200_000])
     data = _parse_json_obj(r["text"])
     items = (data.get("konular") if isinstance(data, dict) else data) or []
+    items = [it for it in items if isinstance(it, dict)]
     summary = data.get("ozet", "") if isinstance(data, dict) else ""
+    if not items:
+        notes.append("Cevapta konu listesi okunamadı. Gemini'nin cevabının tamamını (```json ile başlayan kısım "
+                     "dahil) yapıştırdığından emin ol.")
+
+    why: dict[str, str] = {}  # elenen konu → sebep (tur boş kalırsa gösterilir)
+
+    def drop(it, reason):
+        why[str(it.get("baslik") or it.get("karakter") or "?")] = reason
 
     cands = []
     known = _known_topics()
     dupes = 0
     for it in items:
-        if not isinstance(it, dict):
+        kv = str(it.get("kanalda_var") or "").strip()
+        if kv and kv.lower() not in ("yok", "hayır", "hayir", "-", "no", "none", "null"):
+            dupes += 1
+            drop(it, f"kanalında zaten var: \"{kv}\"")
+            continue
+        done = _done_video(it)
+        if done:
+            dupes += 1
+            drop(it, f"kanalında zaten var: \"{done}\"")
             continue
         if _is_dupe(it, known):
             dupes += 1
+            drop(it, "havuzda ya da kaldırdıkların arasında zaten var")
             continue
-        if can_research and any(research.is_saturated(v) for v in research.channel_matches(_name_of(it), "tr")):
-            dupes += 1  # Türk referans kanallardan biri son 1 yılda yapmış ya da 1 milyonu geçmiş
+        ref = [v for v in (research.channel_matches(_name_of(it), "tr") if can_research else [])
+               if research.is_saturated(v)]
+        if ref:
+            dupes += 1
+            drop(it, f"Türk kanalda yapılmış: \"{ref[0]['title']}\" ({ref[0]['channel']})")
             continue
-        if (str(it.get("karar", "")).strip().lower().startswith("ele") or "kısa" in str(it.get("sure", "")).lower()
-                or not str(it.get("karakter", "")).strip()):
+        if str(it.get("karar", "")).strip().lower().startswith("ele") or "kısa" in str(it.get("sure", "")).lower():
+            drop(it, "Gemini kendisi ele / kısa dedi")
             continue
-        try:
-            depth = float(it.get("malzeme_dk") or 0)
-        except (TypeError, ValueError):
-            depth = 0
+        if not str(it.get("karakter", "")).strip():
+            drop(it, "karakter yok")
+            continue
+        depth = _num(it.get("malzeme_dk"))
         if depth and depth < min_depth:
+            drop(it, f"malzeme {depth:.0f} dk, en az {min_depth} dk gerekli")
             continue
-        try:
-            if float(it.get("puan") or 0) < min_score:
-                continue
-        except (TypeError, ValueError):
+        p = _num(it.get("puan"))
+        if p is not None and p < min_score:
+            drop(it, f"puan {p:g}")
             continue
         cands.append(it)
 
@@ -504,13 +564,15 @@ SON ADIM, "editor" ALANI: Listeyi yazdıktan sonra her konuyu aşağıdaki gözl
     quota_hit: list = []
     # Türkçe doygunluk kontrolü: bütün adaylar için aynı anda
     if can_research:
-        sats = research.pmap(lambda it: safe(research.check_saturation, str(it["arama"])) if it.get("arama") else None,
-                             cands)
+        sats = research.pmap(lambda it: safe(lambda q: research.check_saturation(q, name=_name_of(it)),
+                                             str(it["arama"])) if it.get("arama") else None, cands)
     else:
         sats = [None] * len(cands)
     kept = []
     for it, yt in zip(cands, sats):
         if yt and yt["saturated"]:
+            b = yt["blocker"]
+            drop(it, f"Türkçede yapılmış: \"{b['title']}\" ({b['channel']}, {research._k(b['views'])}, {b['published'][:4]})")
             continue
         it["_yt"] = yt
         kept.append(it)
@@ -543,6 +605,9 @@ SON ADIM, "editor" ALANI: Listeyi yazdıktan sonra her konuyu aşağıdaki gözl
         def proven(it):
             y = it.get("_yt") or {}
             return bool(y.get("gem")) or any(v["views"] >= research.FOREIGN_MIN_VIEWS for v in y.get("foreign", []))
+        for it in kept:
+            if not proven(it):
+                drop(it, "yabancıda çok izlenmiş bir videosu bulunamadı (kanıt yok)")
         kept = [it for it in kept if proven(it)]
     else:
         notes.append("YouTube kontrolü yapılamadığı için konuların kanıtı (yabancıda / fırsat videosu) doğrulanmadı.")
@@ -555,7 +620,8 @@ SON ADIM, "editor" ALANI: Listeyi yazdıktan sonra her konuyu aşağıdaki gözl
     # İkinci göz: editör her adayı hikâye, merak, derinlik ve niş uyumuna göre ayrıca puanlar.
     # Elle yapıştırılan cevapta Gemini'nin aynı cevapta verdiği editör puanı kullanılır (API'ye gidilmez).
     before = len(kept)
-    kept, err = (_self_editor(kept, min_score), None) if raw_text is not None else _editor_check(provider, kept, min_score)
+    kept, err = ((_self_editor(kept, min_score, drop), None) if raw_text is not None
+                 else _editor_check(provider, kept, min_score))
     if err:
         notes.append(f"Editör kontrolü yapılamadı ({err}); bu turdaki konular editör puanı olmadan eklendi.")
     elif before > len(kept):
@@ -575,6 +641,8 @@ SON ADIM, "editor" ALANI: Listeyi yazdıktan sonra her konuyu aşağıdaki gözl
         notes.append("Bu turda sağlam konu çıkmadı: önerilenlerin hepsi puan, derinlik, Türkçe doygunluk ya da "
                      "kanıt (yabancıda tutmuş video) kontrolünden geçemedi. Kötü konu göstermek yerine boş bıraktım; "
                      "tekrar dene ya da 'Ek istek'e bir yön yaz.")
+        if why:
+            notes.append("Neden elendiler: " + " · ".join(f"{k}: {v}" for k, v in list(why.items())[:20]))
     # Özet: sadece gösterilen konulardan (elenen konuları önermesin)
     if kept:
         def ev(it):

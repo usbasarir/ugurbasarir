@@ -402,7 +402,26 @@ def is_saturated(v: dict, cfg: dict | None = None) -> bool:
     return v["views"] >= cfg["old_max"]
 
 
-def check_saturation(query: str, query_en: str | None = None) -> dict:
+STOP = {"adam", "kadin", "the", "and", "who", "man", "story", "true", "hikayesi", "hikaye", "gercek", "nasil",
+        "neden", "bank", "banka", "soygun", "soygunu", "dolandirici", "kumarhane", "casino", "piyango", "lottery"}
+
+
+def name_tokens(name: str) -> list[str]:
+    """Karakter adının ayırt edici kelimeleri (ör. "Stefan Mandel" → ["stefan", "mandel"])."""
+    from .ai import _norm
+    return [t for t in _norm(name).split() if len(t) >= 4 and t not in STOP]
+
+
+def mentions(title: str, toks: list[str]) -> bool:
+    """Başlık bu kişiden mi bahsediyor: soyadı (son kelime) ya da iki kelime birden geçiyorsa."""
+    from .ai import _norm
+    t = set(_norm(title).split())
+    if not toks:
+        return False
+    return toks[-1] in t or sum(x in t for x in toks) >= 2
+
+
+def check_saturation(query: str, query_en: str | None = None, name: str | None = None) -> dict:
     """Konu Türkçe YouTube'da yapılmış mı: son 1 yılda yapılmışsa ya da daha önce yapılıp 1 milyonu geçmişse
     doymuş sayılır. Yabancıda çok izlenmiş olması iyi işarettir, eleme sebebi değildir."""
     cfg = settings()
@@ -410,7 +429,9 @@ def check_saturation(query: str, query_en: str | None = None) -> dict:
     rs = [v for v in search(query, max_results=15) if v["long"] and v["channel_id"] != own]
     tr = sorted([v for v in rs if is_turkish(v)], key=lambda v: v["views"], reverse=True)
     foreign = sorted([v for v in rs if not is_turkish(v)], key=lambda v: v["views"], reverse=True)
-    blockers = [v for v in tr if is_saturated(v, cfg)]
+    # Sadece aynı kişiyi anlatan videolar eleme sebebi (aramada çıkan alakasız videolar değil)
+    toks = name_tokens(name or query)
+    blockers = [v for v in tr if is_saturated(v, cfg) and mentions(v["title"], toks)]
     old_big = [v for v in tr if not is_saturated(v, cfg) and v["views"] > cfg["max_views"]]
     gem = next((v for v in sorted(tr, key=lambda v: v["ratio"] or 0, reverse=True)
                 if v["ratio"] and v["ratio"] >= cfg["gem_ratio"] and v["views"] <= cfg["max_views"]), None)
