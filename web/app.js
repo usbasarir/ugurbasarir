@@ -67,6 +67,18 @@ async function loadStatus() {
   hint.hidden = !steps.length;
   hint.innerHTML = `Başlamak için <a href="#ayarlar" onclick="showTab('ayarlar')">Ayarlar</a> sayfasından: ${steps.join(", ")}.`;
   fillProviderSelects();
+  showUpdate(s.update || {});
+}
+function showUpdate(u) {
+  const b = $("#update-banner");
+  if (!u.checked) { setTimeout(async () => showUpdate((await api("/api/status")).update || {}), 4000); return; }
+  if (u.version && !$("#sync-info").textContent.includes("Sürüm")) $("#sync-info").textContent += ` · Sürüm ${u.version}`;
+  if (u.pending_restart) {
+    b.innerHTML = "<b>Yeni sürüm indirildi.</b> Görmek için uygulamayı ⌘Q ile kapatıp yeniden aç.";
+  } else if (u.behind && u.error) {
+    b.innerHTML = `<b>Güncelleme yüklenemedi</b> (${u.behind} yeni değişiklik var). Terminal'de şunu çalıştırıp çıktısını gönder:<pre>cd ~/Desktop/Youtube/kanal-paneli && git status && git pull</pre><span class="muted small">${esc(u.error)}</span>`;
+  } else { b.hidden = true; return; }
+  b.hidden = false;
 }
 function fillProviderSelects() {
   const set = STATE.settings, conf = STATE.status?.providers || {};

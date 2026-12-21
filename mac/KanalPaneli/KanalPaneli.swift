@@ -49,12 +49,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
         startup()
     }
 
-    /// Çalışan bir sunucu varsa ona bağlan; demo modunda açık kalmış eski bir sunucuysa kapatıp gerçeğini başlat.
+    /// Arka planda açık kalmış eski bir sunucu (eski sürüm ya da demo) varsa kapatır; her açılışta güncelleyip
+    /// (git pull) yeni sunucuyu başlatır. Böylece uygulama hiçbir zaman eski sürümde kalmaz.
     func startup() {
         status { ok, demo in
             if !ok { self.launchServer(); return }
-            if !demo { self.loadPanel(); return }
-            self.showMessage("Açılıyor…", "Arka planda açık kalmış demo sunucusu kapatılıyor.")
+            self.showMessage("Açılıyor…", demo ? "Arka planda açık kalmış demo sunucusu kapatılıyor."
+                                               : "Güncelleniyor: eski sunucu kapatılıp yeni sürüm başlatılıyor.")
             self.stopForeignServer()
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
@@ -165,7 +166,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKUIDelegate, WKNaviga
     }
 
     func loadPanel() {
-        web.load(URLRequest(url: BASE))
+        // Güncellemeden sonra eski sayfa görünmesin: önbelleği temizle, sonra yükle
+        let types: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+        WKWebsiteDataStore.default().removeData(ofTypes: types, modifiedSince: .distantPast) {
+            self.web.load(URLRequest(url: BASE, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData))
+        }
     }
 
     // MARK: - Mesaj sayfaları

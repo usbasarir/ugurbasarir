@@ -8,11 +8,21 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, llm, packaging, references, stats, youtube
+from . import ai, db, llm, packaging, references, stats, updates, youtube
 from .config import (CLIENT_SECRET_FILE, DEMO, GUIDES, WEB_DIR, prompt, public_settings, reset_prompt,
                      save_prompt, save_settings)
 
 app = FastAPI(title="Kanal Paneli")
+updates.start()
+
+
+@app.middleware("http")
+async def _no_cache(request, call_next):
+    # Arayüz dosyaları önbelleğe alınmasın: güncellemeden sonra uygulama eski sayfayı göstermesin
+    resp = await call_next(request)
+    if request.url.path == "/" or request.url.path.startswith("/static/"):
+        resp.headers["Cache-Control"] = "no-store, must-revalidate"
+    return resp
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 app.mount("/thumbs", StaticFiles(directory=packaging.THUMBS), name="thumbs")
 
@@ -42,7 +52,8 @@ def status():
             "providers": llm.configured(), "last_sync": last,
             "video_count": db.one("SELECT COUNT(*) n FROM videos")["n"],
             "revenue_currency": db.get_meta("revenue_currency", "USD"),
-            "last_models": {p: db.get_meta("last_model:" + p, "") for p in llm.PROVIDERS}}
+            "last_models": {p: db.get_meta("last_model:" + p, "") for p in llm.PROVIDERS},
+            "update": updates.status()}
 
 
 @app.get("/api/settings")
