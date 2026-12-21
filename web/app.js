@@ -36,7 +36,7 @@ function aiFailed(e) {
   return new Promise((resolve, reject) => {
     const d = e.data, m = $("#aifail"), body = e.opts?.body || {};
     const name = PROV[d.provider] || "Yapay zekâ";
-    const pasteable = e.path === "/api/topics/suggest";
+    const pasteable = e.path === "/api/topics/suggest" || e.path === "/api/pool/analyze";
     const canSwitch = body && "provider" in body && !pasteable;  // konu sadece Gemini'yle aranır
     const others = Object.keys(PROV).filter((p) => p !== d.provider && STATE.status?.providers?.[p]);
     $("#af-title").textContent = `${name} şu an cevap veremedi`;
@@ -122,7 +122,7 @@ function fillProviderSelects() {
   const defaults = { "report-prov": "report_provider", "c-prov": "topics_provider",
     "p-prov": "topics_provider", "s-prov": "script_provider", "d-topics": "topics_provider",
     "d-report": "report_provider", "d-script": "script_provider",
-    "rc-prov": "report_provider", "pk-prov": "topics_provider" };
+    "rc-prov": "report_provider", "pk-prov": "topics_provider", "an-prov": "report_provider" };
   $$("select.prov").forEach((sel) => {
     const cur = sel.value || (set && set[defaults[sel.id]]) || "gemini";
     const lm = STATE.status?.last_models || {};
@@ -407,36 +407,33 @@ async function loadPackages() {
 }
 
 /* ---------------------------------------------------------------- konular */
-$("#t-btn").addEventListener("click", async () => {
-  const r = await busy(`Gemini ve YouTube araştırması: konu aranıyor, sonra editör puanlıyor (birkaç dakika sürebilir)…`, () => api("/api/topics/suggest", { method: "POST", body: topicBody() }));
-  if (r.raw) { $("#c-result").innerHTML = md(r.raw); toast("Yanıt liste biçiminde gelmedi; sağdaki kutuda gösterildi."); }
-  showTopicNotes(r);
-  topicView = ""; $$("#t-view button").forEach((x) => x.classList.toggle("active", x.dataset.s === ""));
-  loadTopics();
-});
-let manualPrompt = "";
-const topicBody = () => ({ provider: "gemini", count: +$("#t-count").value, format: $("#t-format").value, extra: $("#t-extra").value, search: $("#t-search").checked });
 function showTopicNotes(r) {
   $("#t-notes").innerHTML = (r.notes || []).map((n) => `<div>• ${esc(n)}</div>`).join("");
   $("#t-notes").hidden = !(r.notes || []).length;
 }
-$("#t-app").addEventListener("click", async () => {
-  const r = await busy("YouTube araştırması yapılıyor, Gemini prompt'u hazırlanıyor…", () => api("/api/topics/suggest", { method: "POST", body: { ...topicBody(), prompt_only: true } }));
-  manualPrompt = r.prompt; showTopicNotes(r);
-  $("#t-manual").hidden = false; $("#tm-answer").value = "";
-  try { await navigator.clipboard.writeText(manualPrompt); toast("Prompt kopyalandı: Gemini'ye yapıştır.", true); } catch { /* düğmeyle kopyalanır */ }
-  $("#t-manual").scrollIntoView({ behavior: "smooth", block: "center" });
+const toPool = () => { topicView = ""; $$("#t-view button").forEach((x) => x.classList.toggle("active", x.dataset.s === "")); loadTopics(); };
+$("#pp-copy").addEventListener("click", async () => {
+  const r = await busy("Kanal verileriyle prompt hazırlanıyor…", () => api(`/api/pool/prompt?count=${+$("#t-count").value || 10}&extra=${encodeURIComponent($("#t-extra").value)}`));
+  await navigator.clipboard.writeText(r.prompt);
+  toast(`Prompt kopyalandı (${fmt(r.prompt.length)} karakter). Gemini'ye yapıştır.`, true);
 });
-$("#tm-copy").addEventListener("click", async () => { await navigator.clipboard.writeText(manualPrompt); toast("Prompt kopyalandı.", true); });
-$("#tm-close").addEventListener("click", () => { $("#t-manual").hidden = true; });
-$("#tm-run").addEventListener("click", async () => {
-  const text = $("#tm-answer").value.trim(); if (!text) return toast("Önce Gemini'nin cevabını yapıştır.");
-  const r = await busy("Cevap işleniyor: YouTube'da Türkçe eleme ve yabancıda kanıt kontrolü…", () => api("/api/topics/suggest", { method: "POST", body: { ...topicBody(), raw_text: text } }));
-  showTopicNotes(r); $("#t-manual").hidden = true;
-  toast(r.items?.length ? `${r.items.length} konu havuza eklendi.` : "Bu cevaptan kontrolleri geçen konu çıkmadı.", !!r.items?.length);
-  topicView = ""; $$("#t-view button").forEach((x) => x.classList.toggle("active", x.dataset.s === ""));
-  loadTopics();
+$("#pa-add").addEventListener("click", async () => {
+  const text = $("#pa-text").value.trim(); if (!text) return toast("Önce Gemini'den seçtiğin konuları yapıştır.");
+  const r = await busy("Konular ayrılıyor ve YouTube'da kontrol ediliyor…", () => api("/api/pool/add", { method: "POST", body: { text } }));
+  showTopicNotes({ notes: [...(r.added.length ? [`Havuza eklendi: ${r.added.join(" · ")}`] : []), ...r.skipped.map((x) => "Eklenmedi: " + x), ...(r.notes || [])] });
+  if (r.added.length) { $("#pa-text").value = ""; toast(`${r.added.length} konu havuza eklendi.`, true); }
+  toPool();
 });
+$("#an-btn").addEventListener("click", async () => {
+  const p = $("#an-prov").value;
+  const r = await busy(`${PROV[p]} havuzu kanal istatistiklerinle karşılaştırıyor…`, () => api("/api/pool/analyze", { method: "POST", body: { provider: p } }));
+  showTopicNotes(r); toPool();
+});
+async function loadPoolAnalysis() {
+  const a = await api("/api/pool/analysis"); const el = $("#pool-analysis");
+  el.hidden = topicView !== "" || !a.summary;
+  if (a.summary) el.innerHTML = `<div class="meta">Havuz analizi · ${new Date(a.at).toLocaleString("tr-TR")} · ${esc(shortModel(a.model))}</div>` + md(a.summary);
+}
 $("#c-btn").addEventListener("click", async () => {
   const topic = $("#c-topic").value.trim(); if (!topic) return;
   const p = $("#c-prov").value;
@@ -490,9 +487,15 @@ function ytEvidence(y) {
   return parts.join("");
 }
 function editorBox(e) {
-  if (!e) return `<div class="muted small">Editör kontrolünden geçmedi (eski öneri ya da editöre ulaşılamadı).</div>`;
+  if (!e) return "";
   const pill = (l, v) => `<span class="pill ${v >= 9 ? "good" : v >= 8 ? "live" : "warn"}">${l} ${fmt(v, 0)}</span>`;
   return `<div class="editor"><div class="row gap"><span class="score ${e.ort >= 8.5 ? "good" : "warn"}">Editör ${fmt(e.ort, 1)}/10</span>${pill("Hikâye", e.hikaye)}${pill("Merak", e.merak)}${pill("Derinlik", e.derinlik)}${pill("Niş", e.nis)}</div>${e.not ? `<div class="small">${esc(e.not)}</div>` : ""}</div>`;
+}
+function analysisBox(a) {
+  if (!a) return "";
+  const pill = (l, v) => (v != null ? `<span class="pill ${v >= 8 ? "good" : v >= 6 ? "live" : "warn"}">${l} ${fmt(+v, 0)}/10</span>` : "");
+  return `<div class="analiz"><div class="row gap">${a.sira ? `<span class="score good">#${esc(a.sira)}</span>` : ""}${pill("Kanala uygun", a.uygunluk)}${pill("Büyütür", a.buyume)}${a.izlenme ? `<span class="pill live">Beklenen: ${esc(a.izlenme)}</span>` : ""}</div>
+    ${a.neden ? `<div class="small">${esc(a.neden)}</div>` : ""}${a.benzer ? `<div class="small muted"><b>Benzer videon:</b> ${esc(a.benzer)}</div>` : ""}${a.risk ? `<div class="small muted"><b>Risk:</b> ${esc(a.risk)}</div>` : ""}</div>`;
 }
 async function loadPoolStatus() {
   const p = await api("/api/topics/pool");
@@ -502,7 +505,7 @@ async function loadPoolStatus() {
 }
 async function loadTopics() {
   loadRefChannels();
-  loadPoolStatus();
+  loadPoolStatus(); loadPoolAnalysis();
   const ts = await api(`/api/topics?status=${topicView}`);
   let html = "";
   for (const t of ts) {
@@ -512,7 +515,8 @@ async function loadTopics() {
     html += `<div class="card topic" data-id="${t.id}">
       <div class="t">${esc(t.title)}</div>
       <div class="muted small">${new Date(t.created_at).toLocaleDateString("tr-TR")} · ${esc(shortModel(t.provider))}</div>
-      ${editorBox(t.editor)}
+      ${analysisBox(t.analiz)}${editorBox(t.editor)}
+      ${t.uyari ? `<div class="down small"><b>⚠ ${esc(t.uyari)}</b></div>` : ""}
       <div class="actions">
         <div class="row gap"><button class="icon ${t.vote > 0 ? "on" : ""}" data-v="1" title="Beğendim">👍</button><button class="icon ${t.vote < 0 ? "off" : ""}" data-v="-1" title="Beğenmedim">👎</button></div>
         <div class="row gap nowrap"><input class="note" placeholder="Yorumun (neden beğendin / beğenmedin)" value="${esc(t.note || "")}"><button class="small send">Gönder</button></div>
@@ -527,6 +531,7 @@ async function loadTopics() {
       ${field("Neden izletir", t.reason)}${field("Zayıf yanı", t.zayif_yan || t.risk, "muted")}
       ${field("Türkçe YouTube durumu", t.turkce_durum, "muted")}${t.kanit ? field("Kanıt", t.kanit, "muted") : ""}
       ${ytEvidence(t.youtube)}
+      ${t.detay ? `<details><summary>Gemini'nin yazdığı tam metin</summary><div class="md">${md(t.detay)}</div></details>` : ""}
       ${Array.isArray(t.sahneler) && t.sahneler.length ? `<details><summary>Sahne iskeleti (${t.sahneler.length})</summary><ol>${t.sahneler.map((x) => `<li>${esc(x)}</li>`).join("")}</ol></details>` : ""}
     </div>`;
   }

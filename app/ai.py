@@ -695,7 +695,12 @@ def list_topics(batch: str | None = None, status: str = "", limit: int = 200) ->
                 p = float(r.get("puan") or 0)
             except (TypeError, ValueError):
                 p = 0
-            return (-(r.get("editor") or {}).get("ort", 0), -p, -r["id"])
+            a = (r.get("analiz") or {}).get("sira")
+            try:
+                a = float(a)
+            except (TypeError, ValueError):
+                a = 999
+            return (a, -(r.get("editor") or {}).get("ort", 0), -p, -r["id"])
         rs.sort(key=score)
     return rs
 

@@ -95,21 +95,23 @@
   <h2>Konu önerisi</h2>
   <div class="grid2">
     <div class="card">
-      <h3>Havuza konu bul</h3>
-      <div class="form">
-        <label>Kaç tane <input type="number" id="t-count" value="10" min="1" max="20"></label>
-        <label>Format <select id="t-format"><option>sadece uzun video</option><option>karışık</option><option>sadece Shorts</option></select></label>
-        <label class="full">Ek istek (isteğe bağlı) <input id="t-extra" placeholder="ör. 90'larda geçen dolandırıcılık hikâyeleri"></label>
-        <label class="check"><input type="checkbox" id="t-search" checked> Gemini Google Arama'ya da baksın (gündem, başka kanallar)</label>
+      <h3>Konu havuzu: 3 adım</h3>
+      <div class="step"><b>1. Gemini'ye konu buldur</b>
+        <p class="muted small">Prompt; kanalının yaptığı bütün videoları, en çok tutanları, Türk kanallarda yapılmış konuları, kaldırdığın konuları ve yabancı kanalları içerir. Gemini'de <b>Deep Research</b> ya da en güçlü modeli (Pro / Thinking) seç.</p>
+        <div class="form">
+          <label>Kaç konu <input type="number" id="t-count" value="10" min="3" max="30"></label>
+          <label class="full">Ek istek (isteğe bağlı) <input id="t-extra" placeholder="ör. kumarhane ve piyango hikâyeleri, 90'lar"></label>
+        </div>
+        <div class="row gap"><button class="primary" id="pp-copy">Ayrıntılı prompt'u kopyala</button><a class="btn-link" href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini'yi aç ↗</a><button class="ghost" id="t-guide">Konu talimatımı düzenle</button></div>
       </div>
-      <div class="row gap"><button class="primary" id="t-app">Gemini uygulamasıyla bul</button><button id="t-btn" title="Ücretsiz Gemini API anahtarıyla; Google yoğunken cevap vermeyebilir">Otomatik bul (API)</button><button class="ghost" id="t-guide">Konu editörü talimatını düzenle</button></div>
-      <p class="muted small">Nasıl çalışır: referans kanallara, Türkçe "fırsat videolarına" ve yabancıda çok izlenmiş hikâyelere bakılır; yapay zekâ nişine uyan konuları yazar. Her konu YouTube'da aranır: Türkçede yapılmış ya da yabancıda kanıtı olmayan elenir. Sonra ayrı bir <b>editör</b> her konuyu hikâye, merak, derinlik ve niş uyumuna göre puanlar; birinde bile zayıf olan elenir. Geçenler havuza eklenir. Bir tur YouTube'un günlük ücretsiz kotasının yaklaşık beşte birini kullanır.</p>
-      <div id="t-manual" class="manual mt" hidden>
-        <div class="row between"><b>1. Prompt'u kopyala, Gemini'ye yapıştır</b><span class="row gap"><button class="small primary" id="tm-copy">Prompt'u kopyala</button><a class="small" href="https://gemini.google.com/app" target="_blank" rel="noopener">Gemini'yi aç ↗</a></span></div>
-        <p class="muted small">Gemini'de en güçlü modeli (Pro / Thinking) seç. Cevap bitince tamamını kopyala.</p>
-        <b>2. Gemini'nin cevabını buraya yapıştır</b>
-        <textarea id="tm-answer" rows="5" placeholder="Gemini'nin cevabının tamamı (```json ... ``` dahil)"></textarea>
-        <div class="row gap mt"><button class="primary" id="tm-run">Cevabı işle ve havuza ekle</button><button class="ghost" id="tm-close">Kapat</button></div>
+      <div class="step"><b>2. Beğendiklerini buraya yapıştır</b>
+        <p class="muted small">Gemini'nin cevabından seçtiğin konuları (### başlıklarıyla birlikte) yapıştır. Her konu YouTube'da kontrol edilir: kanalında ya da havuzda varsa eklenmez, Türkçede yapılmışsa uyarı çıkar.</p>
+        <textarea id="pa-text" rows="6" placeholder="### 1. Karakterin adı — olay&#10;**Hikâye:** ...&#10;&#10;### 2. ..."></textarea>
+        <div class="row gap mt"><button class="primary" id="pa-add">Havuza ekle</button></div>
+      </div>
+      <div class="step"><b>3. Havuzu analiz et</b>
+        <p class="muted small">Havuzdaki konuları kanalının istatistikleriyle (etkileşimli izlenme, tıklama oranı, benzer videoların rakamları) karşılaştırır: hangisi kanala uygun, hangisi büyütür, ne kadar izlenir. Havuz bu sıraya göre dizilir.</p>
+        <div class="row gap"><select class="prov" id="an-prov"></select><button class="primary" id="an-btn">Havuzu analiz et</button></div>
       </div>
       <div id="t-notes" class="small mt" hidden></div>
     </div>
@@ -141,6 +143,7 @@
     <span class="muted small">Notlar, 👍/👎, kaydettiklerin ve kaldırdıkların hem konu bulurken hem editör puanlarken yapay zekâya verilir.</span>
   </div>
   <div id="pool-status" class="muted small mt"></div>
+  <div id="pool-analysis" class="card hint md mt" hidden></div>
   <div id="topic-list" class="mt"></div>
 </section>
 

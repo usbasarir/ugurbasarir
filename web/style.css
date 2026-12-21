@@ -304,3 +304,8 @@ pre.prompt { white-space: pre-wrap; font-size: 12px; background: var(--surface-2
 .topic .editor{margin:6px 0 4px;display:flex;flex-direction:column;gap:4px}
 .manual{border:1px solid var(--accent,#0a84ff);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:6px}
 .manual textarea{width:100%}
+.topic .analiz{margin:6px 0;padding:8px 10px;border-radius:10px;background:color-mix(in srgb,var(--good,#34c759) 10%,transparent);display:flex;flex-direction:column;gap:4px}
+.step{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--line,#e5e5ea)}
+.step:first-of-type{border-top:0}
+.step textarea{width:100%}
+.btn-link{align-self:center}

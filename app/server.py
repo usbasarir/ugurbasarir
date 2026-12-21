@@ -8,7 +8,7 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, llm, packaging, reach, references, stats, updates, youtube
+from . import ai, db, llm, packaging, pool, reach, references, stats, updates, youtube
 from .config import (CLIENT_SECRET_FILE, DEMO, GUIDES, WEB_DIR, prompt, public_settings, reset_prompt,
                      save_prompt, save_settings)
 
@@ -212,6 +212,26 @@ def suggest(body: dict = Body(...)):
 @app.get("/api/topics")
 def topics(status: str = ""):
     return ai.list_topics(status=status)
+
+
+@app.get("/api/pool/prompt")
+def pool_prompt(extra: str = "", count: int = 10):
+    return {"prompt": pool.gemini_prompt(extra, count)}
+
+
+@app.post("/api/pool/add")
+def pool_add(body: dict = Body(...)):
+    return pool.add(body.get("text", ""))
+
+
+@app.post("/api/pool/analyze")
+def pool_analyze(body: dict = Body(default={})):
+    return pool.analyze(body.get("provider"), body.get("raw_text"))
+
+
+@app.get("/api/pool/analysis")
+def pool_analysis():
+    return pool.analysis()
 
 
 @app.get("/api/topics/pool")
