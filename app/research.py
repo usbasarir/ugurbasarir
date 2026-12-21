@@ -57,7 +57,7 @@ KIND_KEY = {"tr": "reference_channels", "src": "source_channels"}
 
 # ---------------------------------------------------------------- referans kanallar
 
-def _resolve(api, q: str) -> dict | None:
+def _resolve(api, q: str, kind: str = "tr") -> dict | None:
     """'@handle', kanal linki, UC… kimliği ya da kanal adından kanalı bulur."""
     q0 = q.strip()
     m = re.search(r"youtube\.com/(?:channel/(UC[\w-]{20,})|@([\w.-]+)|c/([\w.-]+)|user/([\w.-]+))", q0)
@@ -84,7 +84,15 @@ def _resolve(api, q: str) -> dict | None:
             items += api.channels().list(part=part, id=",".join(ids)).execute().get("items", [])
     if not items:
         return None
-    c = max(items, key=lambda c: int(c.get("statistics", {}).get("subscriberCount", 0) or 0))
+    from .ai import _norm
+    want = _norm(q0.lstrip("@"))
+
+    def score(c):
+        sn = c["snippet"]
+        exact = _norm(sn["title"]) == want or _norm(sn.get("customUrl", "").lstrip("@")) == want.replace(" ", "")
+        home = (sn.get("country") or "").upper() == "TR"
+        return (exact, home if kind == "tr" else not home, int(c.get("statistics", {}).get("subscriberCount", 0) or 0))
+    c = max(items, key=score)
     st = c.get("statistics", {})
     return {"channel_id": c["id"], "query": q, "title": c["snippet"]["title"],
             "handle": c["snippet"].get("customUrl", ""),
@@ -125,7 +133,7 @@ def _refresh(kind: str, force: bool, max_videos: int) -> list[dict]:
     for q in wanted:
         ch = known.get(q)
         if not ch or force or _old(ch["fetched_at"], REF_TTL):
-            fresh = _resolve(api, q)
+            fresh = _resolve(api, q, kind)
             if not fresh:
                 missing.append(q)
                 out.append({"query": q, "kind": kind, "error": "Kanal bulunamadı", "removed": True})
