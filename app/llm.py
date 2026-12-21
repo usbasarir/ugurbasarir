@@ -204,6 +204,90 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
     raise LLMError(f"Gemini yanıt vermedi: {last}")
 
 
+def _gemini_client(s: dict):
+    from google import genai
+    if s.get("gemini_mode") == "cli" or not s.get("gemini_key"):
+        raise LLMError("Görsel işleri için Gemini API anahtarı gerekiyor (Ayarlar → Gemini → API anahtarı, "
+                       "aistudio.google.com'dan ücretsiz).")
+    return genai.Client(api_key=s["gemini_key"])
+
+
+def gemini_vision(system: str, prompt: str, images: list[tuple[str, bytes, str]]) -> dict:
+    """Görselleri görüp yazar. images: [(etiket, bayt, mime)]. Kararlı modeller önce, meşgulse sıradaki."""
+    from google.genai import errors, types
+    s = load_settings()
+    client = _gemini_client(s)
+    parts = []
+    for label, data, mime in images:
+        parts.append(types.Part.from_text(text=label))
+        parts.append(types.Part.from_bytes(data=data, mime_type=mime))
+    parts.append(types.Part.from_text(text=prompt))
+    names = ([s["gemini_model"]] if s.get("gemini_model") else []) + _gemini_pick(_gemini_models(client))[:5]
+    last = None
+    for model in dict.fromkeys(names):
+        for attempt in range(2):
+            try:
+                r = client.models.generate_content(model=model, contents=parts,
+                                                   config=types.GenerateContentConfig(system_instruction=system))
+                if r.text:
+                    return {"text": r.text, "provider": "gemini", "model": model}
+                break
+            except errors.APIError as e:
+                last = e
+                if getattr(e, "code", None) in (500, 502, 503, 504) and attempt == 0:
+                    time.sleep(3)
+                    continue
+                break
+    raise LLMError(f"Gemini görselleri inceleyemedi: {last}")
+
+
+def _image_models(client) -> list[str]:
+    names = []
+    for m in client.models.list():
+        name = (m.name or "").removeprefix("models/")
+        actions = getattr(m, "supported_actions", None) or []
+        if name.startswith("gemini") and "image" in name and (not actions or "generateContent" in actions):
+            names.append(name)
+    # görselde en yeni (önizleme de olsa) en iyisi; pro > flash
+    return sorted(names, key=lambda n: (_version(n), "pro" in n), reverse=True)
+
+
+def gemini_image(prompt: str, refs: list[tuple[bytes, str]], aspect: str = "16:9") -> dict:
+    """Gemini'nin görsel modeliyle görsel üretir; refs: stil örnekleri [(bayt, mime)]. Dönen: {"image", "mime", "model"}"""
+    from google.genai import errors, types
+    s = load_settings()
+    client = _gemini_client(s)
+    names = ([s["gemini_image_model"]] if s.get("gemini_image_model") else []) + _image_models(client)
+    if not names:
+        raise LLMError("Hesabında görsel üretebilen bir Gemini modeli bulunamadı.")
+    parts = [types.Part.from_bytes(data=b, mime_type=m) for b, m in refs] + [types.Part.from_text(text=prompt)]
+    last = None
+    for model in list(dict.fromkeys(names))[:4]:
+        for attempt in range(2):
+            try:
+                cfg = types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"],
+                                                  image_config=types.ImageConfig(aspect_ratio=aspect))
+                r = client.models.generate_content(model=model, contents=parts, config=cfg)
+                for c in r.candidates or []:
+                    for p in (c.content.parts if c.content else []) or []:
+                        if getattr(p, "inline_data", None) and p.inline_data.data:
+                            return {"image": p.inline_data.data, "mime": p.inline_data.mime_type or "image/png",
+                                    "model": model}
+                last = RuntimeError("model görsel döndürmedi")
+                break
+            except errors.APIError as e:
+                last = e
+                if getattr(e, "code", None) in (500, 502, 503, 504) and attempt == 0:
+                    time.sleep(3)
+                    continue
+                break
+    if last is not None and getattr(last, "code", None) == 429:
+        raise LimitError("Gemini görsel üretim sınırına takıldı. Ücretsiz anahtarda görsel üretimi çok kısıtlı ya da "
+                         "kapalı olabilir; aşağıdaki prompt'u kopyalayıp Gemini ya da ChatGPT uygulamasına "
+                         f"(aboneliğinle) yapıştırabilirsin. Ayrıntı: {str(last)[:200]}")
+    raise LLMError(f"Gemini kapak üretemedi: {last}")
+
+
 # ---------------------------------------------------------------- ChatGPT
 
 def _openai_pick(client) -> str:

@@ -66,6 +66,15 @@ CREATE TABLE IF NOT EXISTS topics (
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, provider TEXT, content TEXT
 );
+-- Rapor sayfasındaki sohbet (rapor ve kanal verisi üzerine sorular)
+CREATE TABLE IF NOT EXISTS report_chat (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, report_id INTEGER, created_at TEXT, provider TEXT,
+    question TEXT, answer TEXT
+);
+-- Kapak ve başlık paketleri
+CREATE TABLE IF NOT EXISTS packages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT, provider TEXT, topic TEXT, notes TEXT, content TEXT
+);
 CREATE TABLE IF NOT EXISTS scripts (
     id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, format TEXT, notes TEXT,
     created_at TEXT, updated_at TEXT

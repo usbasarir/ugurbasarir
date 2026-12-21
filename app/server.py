@@ -8,12 +8,13 @@ from fastapi import Body, FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import ai, db, llm, references, stats, youtube
+from . import ai, db, llm, packaging, references, stats, youtube
 from .config import (CLIENT_SECRET_FILE, DEMO, GUIDES, WEB_DIR, prompt, public_settings, reset_prompt,
                      save_prompt, save_settings)
 
 app = FastAPI(title="Kanal Paneli")
 app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
+app.mount("/thumbs", StaticFiles(directory=packaging.THUMBS), name="thumbs")
 
 
 @app.exception_handler(llm.LLMError)
@@ -232,6 +233,84 @@ def report(body: dict = Body(default={})):
 @app.get("/api/reports")
 def reports():
     return db.rows("SELECT * FROM reports ORDER BY id DESC LIMIT 30")
+
+
+@app.post("/api/report/ask")
+def report_ask(body: dict = Body(...)):
+    try:
+        return ai.ask_report(body.get("question", ""), body.get("provider"), body.get("report_id"))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/report/chat")
+def report_chat(report_id: int | None = None):
+    rid = report_id or (db.one("SELECT id FROM reports ORDER BY id DESC LIMIT 1") or {}).get("id")
+    return {"report_id": rid, "messages": ai.report_chat(rid)}
+
+
+@app.delete("/api/reports/{rid}")
+def report_delete(rid: int):
+    with db.tx() as c:
+        c.execute("DELETE FROM reports WHERE id=?", (rid,))
+        c.execute("DELETE FROM report_chat WHERE report_id=?", (rid,))
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- kapak ve başlık
+
+@app.get("/api/paket/style")
+def paket_style():
+    return packaging.list_style()
+
+
+@app.post("/api/paket/style")
+def paket_style_add(body: dict = Body(...)):
+    try:
+        return [packaging.add_style(f.get("name", ""), f.get("data", "")) for f in body.get("files", [])]
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/paket/style/{name}")
+def paket_style_del(name: str):
+    packaging.delete_style(name)
+    return {"ok": True}
+
+
+@app.get("/api/paket/analysis")
+def paket_analysis():
+    return packaging.get_analysis() or {}
+
+
+@app.post("/api/paket/analysis")
+def paket_analyze():
+    return packaging.analyze()
+
+
+@app.get("/api/paket")
+def paket_list():
+    return packaging.list_all()
+
+
+@app.post("/api/paket")
+def paket_generate(body: dict = Body(...)):
+    try:
+        return packaging.generate(body.get("topic", ""), body.get("notes", ""), body.get("provider"),
+                                  int(body.get("count") or 5))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.delete("/api/paket/{pid}")
+def paket_delete(pid: int):
+    packaging.delete(pid)
+    return {"ok": True}
+
+
+@app.post("/api/paket/{pid}/thumb/{idx}")
+def paket_thumb(pid: int, idx: int, body: dict = Body(default={})):
+    return packaging.make_thumbnail(pid, idx, body.get("extra", ""))
 
 
 # ---------------------------------------------------------------- senaryo

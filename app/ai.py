@@ -460,9 +460,12 @@ def _long_only() -> bool:
 
 def _report_sections() -> str:
     if _long_only():
-        return """Bu verilerle UZUN VİDEOLAR hakkında bir kanal raporu yaz (Markdown). Shorts'tan hiç bahsetme. Bölümler:
+        return """Bu verilerle UZUN VİDEOLAR hakkında bir kanal raporu yaz (Markdown). Shorts'tan, canlı yayınlardan ve
+gizli / liste dışı videolardan hiç bahsetme; sadece herkese açık uzun videoları değerlendir. Bütün kıyasları
+ETKİLEŞİMLİ İZLENME üzerinden yap. Bölümler:
 1. **Özet**: 3 cümle, uzun videolar nereye gidiyor.
-2. **İzlenme ve izleyiciyi tutma**: izlenme, etkileşimli izlenme, izlenme süresi, izlenme oranı; ne iyi, ne kötü.
+2. **Etkileşimli izlenme ve izleyiciyi tutma**: etkileşimli izlenme (asıl ölçü), izlenme süresi, izlenme oranı;
+   ne iyi, ne kötü. Normal (görüntülenme) sayısını ölçü olarak kullanma.
 3. **Gelir**: RPM ve CPM yorumu, hangi videolar daha çok kazandırıyor ve neden olabilir.
 4. **En çok ve en az tutanlar arasındaki fark**: konu, başlık, süre, yayın saati açısından.
 5. **Geliştirebileceğin 5-7 şey**: her biri için ne yapmalı, neden (hangi veri), nasıl ölçülür.
@@ -500,6 +503,45 @@ KANAL VERİLERİ:
         c.execute("INSERT INTO reports(created_at, provider, content) VALUES (?,?,?)",
                   (db.now_iso(), r["model"], r["text"]))
     return r
+
+
+def ask_report(question: str, provider: str | None = None, report_id: int | None = None) -> dict:
+    """Rapor sayfasında soru: seçilen rapor (yoksa en sonuncusu), kanal verisi ve önceki sorularla cevaplar."""
+    if not question.strip():
+        raise ValueError("Soru yaz.")
+    provider = _provider(provider, "report_provider")
+    rep = (db.one("SELECT * FROM reports WHERE id=?", (report_id,)) if report_id
+           else db.one("SELECT * FROM reports ORDER BY id DESC LIMIT 1"))
+    rid = rep["id"] if rep else None
+    hist = db.rows("SELECT question, answer FROM report_chat WHERE report_id IS ? ORDER BY id DESC LIMIT 6", (rid,))[::-1]
+    system = f"""Sen deneyimli bir YouTube büyüme danışmanısın ve Uğur'un sorularını cevaplıyorsun. Cevabını
+kanalın verisine ve rapora dayandır; hangi rakama dayandığını söyle, veri yoksa söyle, uydurma.
+Sadece herkese açık UZUN videoları değerlendir; ölçü ETKİLEŞİMLİ İZLENME (görüntülenme sayısını baz alma).
+Somut ve uygulanabilir ol. {CHAT_TONE}
+
+{_voice()}
+
+{TOOL_NOTE}"""
+    user = f"""KANAL SAHİBİNİN PROFİLİ:
+{_profile_text()}
+
+KANAL VERİLERİ:
+{stats.channel_summary(max_titles=150)}
+
+{('RAPOR (' + rep['created_at'][:10] + ', ' + rep['provider'] + '):' + chr(10) + rep['content']) if rep else '(Henüz rapor yok.)'}
+
+{('ÖNCEKİ SORULAR VE CEVAPLAR:' + chr(10) + chr(10).join('S: ' + h['question'] + chr(10) + 'C: ' + h['answer'][:3000] for h in hist)) if hist else ''}
+
+SORU: {question}"""
+    r = llm.ask(provider, system, user, search=False)
+    with db.tx() as c:
+        c.execute("INSERT INTO report_chat(report_id, created_at, provider, question, answer) VALUES (?,?,?,?,?)",
+                  (rid, db.now_iso(), r["model"], question, r["text"]))
+    return {"report_id": rid, "messages": report_chat(rid)}
+
+
+def report_chat(report_id: int | None) -> list[dict]:
+    return db.rows("SELECT * FROM report_chat WHERE report_id IS ? ORDER BY id", (report_id,))
 
 
 # ---------------------------------------------------------------- senaryo atölyesi

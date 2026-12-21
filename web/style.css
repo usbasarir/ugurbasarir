@@ -262,3 +262,33 @@ button.danger:hover { background: color-mix(in srgb, var(--bad) 12%, transparent
 .paket{border:1px solid var(--accent,#0a84ff);border-radius:12px;padding:10px 12px;margin:6px 0;background:color-mix(in srgb,var(--accent,#0a84ff) 8%,transparent)}
 .paket .pk-t{font-weight:650;font-size:1.05em;margin:2px 0 4px}
 .paket .small-h{font-size:.75em;text-transform:uppercase;letter-spacing:.04em}
+
+/* rapor sohbeti */
+.chat { display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow: auto; margin: 10px 0; }
+.chat:empty { display: none; }
+.chat .q { align-self: flex-end; background: var(--accent); color: #fff; border-radius: 14px 14px 4px 14px; padding: 8px 12px; max-width: 75%; white-space: pre-wrap; }
+.chat .a { align-self: flex-start; background: var(--surface-2); border-radius: 14px 14px 14px 4px; padding: 10px 14px; max-width: 92%; }
+.chat .a .meta { font-size: 11px; margin-bottom: 4px; }
+#rc-q { flex: 1; resize: vertical; }
+details.report > summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 8px; align-items: center; }
+details.report > summary::-webkit-details-marker { display: none; }
+details.report[open] > summary { margin-bottom: 8px; }
+
+/* kapak & başlık */
+label.button { display: inline-flex; align-items: center; cursor: pointer; background: var(--surface-1); border: 1px solid var(--border-strong); border-radius: 8px; padding: 4px 10px; font-size: 13px; }
+label.button:hover { background: var(--surface-2); }
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+.thumbs .th { position: relative; }
+.thumbs img, .pk-imgs img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 10px; display: block; border: 1px solid var(--border); }
+.thumbs .th button { position: absolute; top: 4px; right: 4px; padding: 0 7px; border-radius: 99px; font-size: 13px; line-height: 20px; }
+.pk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; margin-top: 10px; }
+.pk { border: 1px solid var(--border-strong); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.pk .pk-t { font-weight: 650; font-size: 1.05em; }
+.pk .ad { font-weight: 700; color: var(--accent); margin-right: 6px; }
+.pk-imgs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ab { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.ab td, .ab th { border-top: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+details.report > summary { color: var(--text-primary); text-align: left; font-weight: 400; }
+details.report > summary > span:first-child { flex: 1; }
+.pk .mk, #rc-send { white-space: nowrap; }
+.pk .extra { flex: 1; min-width: 0; }

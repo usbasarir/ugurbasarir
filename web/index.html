@@ -18,6 +18,7 @@
     <button data-tab="videolar"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z" fill="currentColor"/></svg><span>Videolar</span></button>
     <button data-tab="rapor"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Rapor</span></button>
     <button data-tab="konular"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg><span>Konu önerisi</span></button>
+    <button data-tab="paket"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="12" rx="2.5"/><path d="M3 14l5-4 4 3 3-2 6 4"/><path d="M8 21h8"/></svg><span>Kapak &amp; başlık</span></button>
     <button data-tab="senaryo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg><span>Senaryo atölyesi</span></button>
     <button data-tab="profil"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><span>Kanal profili</span></button>
     <button data-tab="ayarlar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg><span>Ayarlar</span></button>
@@ -76,7 +77,14 @@
 <section id="tab-rapor" class="tab">
   <div class="row between"><h2>Kanal raporu</h2>
     <div class="row gap"><select class="prov" id="report-prov"></select><button class="primary" id="report-btn">Rapor oluştur</button></div></div>
-  <p class="muted small">Son 28 günün verisi, önceki 28 günle kıyası, en çok ve en az tutan videolar ve yayın saatleri yapay zekâya verilir. Rapor “nereleri geliştirebilirim” sorusuna veriyle cevap verir.</p>
+  <p class="muted small">Sadece herkese açık uzun videolar, etkileşimli izlenmeye göre: son 28 gün, önceki 28 günle kıyas, en çok ve en az tutanlar, yayın saatleri. Rapor “neyi geliştirmeliyim” sorusuna veriyle cevap verir.</p>
+  <div class="card" id="rc-card">
+    <div class="row between"><h3>Rapora soru sor</h3>
+      <div class="row gap"><select id="rc-report"></select><select class="prov" id="rc-prov"></select></div></div>
+    <div id="rc-msgs" class="chat"></div>
+    <div class="row gap nowrap"><textarea id="rc-q" rows="2" placeholder="Ör. Son 3 videoda izlenme oranı neden düştü? Kapaklarımda neyi değiştirmeliyim? (Enter: gönder, Shift+Enter: yeni satır)"></textarea>
+      <button class="primary" id="rc-send">Sor</button></div>
+  </div>
   <div id="reports"></div>
 </section>
 
@@ -124,6 +132,35 @@
 </section>
 
 <!-- SENARYO -->
+<section id="tab-paket" class="tab">
+  <div class="row between"><h2>Kapak &amp; başlık</h2></div>
+  <p class="muted small">Kanalının herkese açık uzun videolarında hangi kapak ve başlığın tuttuğunu (etkileşimli izlenmeye göre) çıkarır, senin kapak tarzınla birleştirip bir video için başlık + kapak paketleri, A/B testleri ve kapak görselleri üretir. Görseller sadece bu bilgisayarda saklanır.</p>
+  <div class="grid2">
+    <div class="card">
+      <div class="row between"><h3>Kapak tarzım</h3>
+        <label class="button small">Kapak yükle<input type="file" id="ps-file" accept="image/*" multiple hidden></label></div>
+      <p class="muted small">Beğendiğin ya da kendi kullandığın kapakları yükle; analiz ve üretim bu tarzı örnek alır (en yeni 6 tanesi).</p>
+      <div id="ps-list" class="thumbs"></div>
+    </div>
+    <div class="card">
+      <div class="row between"><h3>Ne tutuyor?</h3><button id="pa-btn">Kapaklarımı analiz et</button></div>
+      <p class="muted small">Gemini en çok ve en az tutan kapaklarını ve yüklediğin tarzı görerek inceler. Bu analiz paket üretirken kullanılır.</p>
+      <div id="pa-out" class="md"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h3>Paket üret</h3>
+    <div class="form one">
+      <label>Video konusu <input id="pk-topic" list="pk-topics" placeholder="Ör. Anthony Gignac: Suudi prensi taklit eden adam"><datalist id="pk-topics"></datalist></label>
+      <label>Notlar (isteğe bağlı) <textarea id="pk-notes" rows="2" placeholder="Ör. açılış sahnesi, elimdeki görseller, vurgulamak istediğim şey"></textarea></label>
+    </div>
+    <div class="row gap"><select class="prov" id="pk-prov"></select>
+      <select id="pk-count"><option value="3">3 paket</option><option value="5" selected>5 paket</option><option value="6">6 paket</option></select>
+      <button class="primary" id="pk-btn">Başlık + kapak paketleri üret</button></div>
+  </div>
+  <div id="pk-list"></div>
+</section>
+
 <section id="tab-senaryo" class="tab">
   <h2>Senaryo atölyesi</h2>
   <div class="script-layout">

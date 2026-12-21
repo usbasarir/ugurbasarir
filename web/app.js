@@ -47,7 +47,7 @@ function showTab(name) {
   $$("#tabs button").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
   $$(".tab").forEach((s) => s.classList.toggle("active", s.id === "tab-" + name));
   if (location.hash.slice(1) !== name) history.replaceState(null, "", "#" + name);
-  ({ panel: loadDashboard, videolar: loadVideos, rapor: loadReports, konular: loadTopics,
+  ({ panel: loadDashboard, videolar: loadVideos, rapor: loadReports, konular: loadTopics, paket: loadPaket,
      senaryo: loadScripts, profil: loadProfile, ayarlar: loadSettings })[name]?.();
 }
 
@@ -72,7 +72,8 @@ function fillProviderSelects() {
   const set = STATE.settings, conf = STATE.status?.providers || {};
   const defaults = { "report-prov": "report_provider", "t-prov": "topics_provider", "c-prov": "topics_provider",
     "p-prov": "topics_provider", "s-prov": "script_provider", "d-topics": "topics_provider",
-    "d-report": "report_provider", "d-script": "script_provider" };
+    "d-report": "report_provider", "d-script": "script_provider",
+    "rc-prov": "report_provider", "pk-prov": "topics_provider" };
   $$("select.prov").forEach((sel) => {
     const cur = sel.value || (set && set[defaults[sel.id]]) || "gemini";
     const lm = STATE.status?.last_models || {};
@@ -227,8 +228,128 @@ $("#report-btn").addEventListener("click", async () => {
 });
 async function loadReports() {
   const rs = await api("/api/reports");
-  $("#reports").innerHTML = rs.length ? rs.map((r) => `<div class="card report"><div class="meta">${new Date(r.created_at).toLocaleString("tr-TR")} · ${esc(r.provider)}</div>
-    <div class="md">${md(r.content)}</div></div>`).join("") : `<p class="muted">Henüz rapor yok.</p>`;
+  const when = (r) => new Date(r.created_at).toLocaleString("tr-TR", { dateStyle: "medium", timeStyle: "short" });
+  const cur = $("#rc-report").value;
+  $("#rc-report").innerHTML = rs.length ? rs.map((r, i) => `<option value="${r.id}" ${String(r.id) === cur ? "selected" : ""}>${i ? "" : "Son rapor · "}${when(r)}</option>`).join("")
+    : `<option value="">Rapor yok (kanal verisine sorulur)</option>`;
+  $("#reports").innerHTML = rs.length ? rs.map((r, i) => `<details class="card report" ${i ? "" : "open"} data-id="${r.id}">
+    <summary><span><b>${i ? "Rapor" : "Son rapor"}</b> · ${when(r)} · <span class="muted">${esc(shortModel(r.provider))}</span></span>
+      <span class="row gap"><button class="small ask">Bu rapora sor</button><button class="small ghost del">Sil</button></span></summary>
+    <div class="md">${md(r.content)}</div></details>`).join("") : `<p class="muted">Henüz rapor yok.</p>`;
+  $$("#reports .report").forEach((el) => {
+    $(".ask", el).addEventListener("click", (e) => { e.preventDefault(); $("#rc-report").value = el.dataset.id; loadReportChat(); $("#rc-q").focus(); $("#rc-card").scrollIntoView({ behavior: "smooth" }); });
+    $(".del", el).addEventListener("click", async (e) => {
+      e.preventDefault();
+      if (!confirm("Bu rapor ve sohbeti silinsin mi?")) return;
+      await api(`/api/reports/${el.dataset.id}`, { method: "DELETE" });
+      loadReports();
+    });
+  });
+  loadReportChat();
+}
+async function loadReportChat() {
+  const rid = $("#rc-report").value;
+  const r = await api("/api/report/chat" + (rid ? `?report_id=${rid}` : ""));
+  renderChat(r.messages);
+}
+function renderChat(ms) {
+  const box = $("#rc-msgs");
+  box.innerHTML = ms.map((m) => `<div class="q">${esc(m.question)}</div><div class="a"><div class="meta muted">${esc(shortModel(m.provider))}</div><div class="md">${md(m.answer)}</div></div>`).join("");
+  box.scrollTop = box.scrollHeight;
+}
+$("#rc-report").addEventListener("change", loadReportChat);
+$("#rc-send").addEventListener("click", async () => {
+  const q = $("#rc-q").value.trim();
+  if (!q) return;
+  const p = $("#rc-prov").value, rid = $("#rc-report").value;
+  const r = await busy(`${PROV[p]} cevaplıyor…`, () => api("/api/report/ask", { method: "POST", body: { question: q, provider: p, report_id: rid ? +rid : null } }));
+  $("#rc-q").value = "";
+  renderChat(r.messages);
+});
+$("#rc-q").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); $("#rc-send").click(); } });
+
+/* ---------------------------------------------------------------- kapak & başlık */
+async function loadPaket() {
+  loadStyle(); loadAnalysis(); loadPackages();
+  const [saved, sugg, scripts] = await Promise.all([api("/api/topics?status=saved"), api("/api/topics?status="), api("/api/scripts")]);
+  const names = [...new Set([...scripts.map((x) => x.title), ...saved.map((x) => x.title), ...sugg.slice(0, 20).map((x) => x.title)])];
+  $("#pk-topics").innerHTML = names.map((n) => `<option value="${esc(n)}">`).join("");
+}
+async function loadStyle() {
+  const fs = await api("/api/paket/style");
+  $("#ps-list").innerHTML = fs.length ? fs.map((f) => `<div class="th"><img src="${f.url}" alt=""><button class="small" data-n="${esc(f.name)}" title="Sil">×</button></div>`).join("")
+    : `<p class="muted small">Henüz kapak yüklenmedi.</p>`;
+  $$("#ps-list button").forEach((b) => b.addEventListener("click", async () => {
+    await api(`/api/paket/style/${encodeURIComponent(b.dataset.n)}`, { method: "DELETE" });
+    loadStyle();
+  }));
+}
+$("#ps-file").addEventListener("change", async (e) => {
+  const files = [...e.target.files];
+  const read = (f) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok({ name: f.name, data: r.result }); r.onerror = no; r.readAsDataURL(f); });
+  const data = await Promise.all(files.map(read));
+  await busy("Kapaklar yükleniyor…", () => api("/api/paket/style", { method: "POST", body: { files: data } }));
+  e.target.value = "";
+  loadStyle();
+  toast(`${files.length} kapak eklendi.`, true);
+});
+async function loadAnalysis() {
+  const a = await api("/api/paket/analysis");
+  $("#pa-out").innerHTML = a.text ? `<div class="meta muted">${new Date(a.at).toLocaleString("tr-TR")} · ${esc(shortModel(a.model))}</div>` + md(a.text)
+    : `<p class="muted small">Henüz analiz yapılmadı.</p>`;
+}
+$("#pa-btn").addEventListener("click", async () => {
+  await busy("Gemini kapaklarını inceliyor… (1-2 dakika)", () => api("/api/paket/analysis", { method: "POST" }));
+  loadAnalysis();
+});
+$("#pk-btn").addEventListener("click", async () => {
+  const topic = $("#pk-topic").value.trim();
+  if (!topic) return toast("Video konusunu yaz.");
+  const p = $("#pk-prov").value;
+  await busy(`${PROV[p]} başlık ve kapak paketlerini hazırlıyor…`, () => api("/api/paket", { method: "POST", body: { topic, notes: $("#pk-notes").value, provider: p, count: +$("#pk-count").value } }));
+  loadPackages();
+});
+function pkImg(u) { return `<a href="${u}" target="_blank" download><img src="${u}" alt=""></a>`; }
+async function loadPackages() {
+  const ps = await api("/api/paket");
+  $("#pk-list").innerHTML = ps.map((p) => {
+    const c = p.content, imgs = c.images || {};
+    const pks = (c.paketler || []).map((k, i) => `<div class="pk" data-i="${i}">
+      <div><span class="ad">${esc(k.ad || String.fromCharCode(65 + i))}</span>${k.puan ? `<span class="pill live">${esc(k.puan)}/10</span>` : ""}</div>
+      <div class="pk-t">${esc(k.baslik)}</div>
+      ${k.vaat ? `<div class="muted">${esc(k.vaat)}</div>` : ""}
+      ${field("Kapak", k.kapak_gorsel)}${k.kapak_yazi ? field("Kapak yazısı", "“" + k.kapak_yazi + "”") : ""}
+      ${field("Renk / yerleşim", k.renk_kompozisyon, "muted")}${field("Neden tıklatır", k.neden)}${field("Riski", k.risk, "muted")}
+      <div class="pk-imgs">${(imgs[i] || []).map(pkImg).join("")}</div>
+      <div class="row gap nowrap"><input class="extra" placeholder="Kapak için ek not (isteğe bağlı)"><button class="small mk">Kapağı üret</button></div>
+    </div>`).join("");
+    const ab = (c.ab_testleri || []).length ? `<h4>A/B testleri (YouTube Studio → Test ve karşılaştır)</h4><table class="ab"><tr><th>Test</th><th>Varyantlar</th><th>Hipotez</th><th>Nasıl</th></tr>`
+      + c.ab_testleri.map((t) => `<tr><td>${esc(t.test)}</td><td>${esc((t.varyantlar || []).join(" / "))}</td><td>${esc(t.hipotez)}</td><td>${esc(t.nasil)}</td></tr>`).join("") + `</table>` : "";
+    return `<div class="card pkg" data-id="${p.id}">
+      <div class="row between"><h3>${esc(p.topic)}</h3><span class="row gap"><span class="muted small">${new Date(p.created_at).toLocaleString("tr-TR")} · ${esc(shortModel(p.provider))}</span><button class="small ghost del">Sil</button></span></div>
+      ${c.neden_tutar ? `<div class="md">${md(c.neden_tutar)}</div>` : ""}
+      <div class="pk-grid">${pks}</div>${ab}
+      <div class="pk-prompt muted small"></div></div>`;
+  }).join("");
+  $$("#pk-list .pkg").forEach((el) => {
+    const id = el.dataset.id;
+    $(".del", el).addEventListener("click", async () => {
+      if (!confirm("Bu paket ve üretilen kapakları silinsin mi?")) return;
+      await api(`/api/paket/${id}`, { method: "DELETE" });
+      loadPackages();
+    });
+    $$(".pk", el).forEach((pk) => $(".mk", pk).addEventListener("click", async () => {
+      const r = await busy("Gemini kapağı çiziyor… (30 sn - 1 dk)", () => api(`/api/paket/${id}/thumb/${pk.dataset.i}`, { method: "POST", body: { extra: $(".extra", pk).value } }));
+      if (r.ok) {
+        $(".pk-imgs", pk).insertAdjacentHTML("beforeend", pkImg(r.url));
+        toast("Kapak üretildi.", true);
+      } else {
+        toast(r.error);
+        $(".pk-prompt", el).innerHTML = `<b>Prompt (kopyalayıp Gemini ya da ChatGPT uygulamasına yapıştırabilirsin; tarz kapaklarını da ekle):</b><pre>${esc(r.prompt)}</pre><button class="small cp">Kopyala</button>`;
+        $(".pk-prompt .cp", el).addEventListener("click", () => { navigator.clipboard.writeText(r.prompt); toast("Kopyalandı.", true); });
+      }
+    }));
+  });
 }
 
 /* ---------------------------------------------------------------- konular */

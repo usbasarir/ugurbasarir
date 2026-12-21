@@ -114,7 +114,8 @@ def videos(limit: int = 500, sort: str = "published", ctype: str | None = None) 
             v["ev"], v["ev_estimated"] = v["public_views"] or 0, True
     medians = {}
     for t in {v["content_type"] for v in vs}:
-        pool = [v["ev"] for v in vs if v["content_type"] == t and v["age_days"] >= 7]
+        pool = [v["ev"] for v in vs if v["content_type"] == t and v["age_days"] >= 7
+                and v.get("privacy") in (None, "", "public")]  # gizli videolar ölçüyü bozmasın
         medians[t] = statistics.median(pool) if pool else None
     for v in vs:
         age = max(v["age_days"], 0.04)
@@ -147,6 +148,14 @@ def _fmt(n, digits=0) -> str:
     if n is None:
         return "-"
     return f"{n:,.{digits}f}".replace(",", ".")
+
+
+def public_only(vs: list[dict]) -> list[dict]:
+    """Sadece herkese açık videolar (gizli, liste dışı, planlanmış hariç). Gizlilik bilgisi henüz hiç
+    senkronize edilmediyse (güncellemeden sonraki ilk dakikalar) listeyi olduğu gibi bırakır."""
+    if not any(v.get("privacy") for v in vs):
+        return vs
+    return [v for v in vs if v.get("privacy") == "public"]
 
 
 def channel_summary(max_titles: int = 400) -> str:
@@ -189,9 +198,11 @@ def channel_summary(max_titles: int = 400) -> str:
         a = d["current"]["all"]
         out.append(f"- Toplam gelir {sym}{_fmt(a.get('rev'), 2)}, RPM {sym}{_fmt(a.get('rpm'), 2)}, CPM {sym}{_fmt(a.get('cpm'), 2)}")
 
-    vs = videos(limit=10000)
+    vs = public_only(videos(limit=10000))
     if not show_shorts:
-        vs = [v for v in vs if v["content_type"] != "short"]
+        vs = [v for v in vs if v["content_type"] == "long"]
+    out.append("KAPSAM: Video listeleri sadece HERKESE AÇIK videolardan oluşur (gizli, liste dışı ve planlanmış "
+               "videolar dahil değil)" + ("; sadece uzun videolar." if not show_shorts else "."))
     for t in [x for x in ("short", "long") if x in types]:
         pool = [v for v in vs if v["content_type"] == t and v["age_days"] >= 7]
         if not pool:
@@ -224,8 +235,6 @@ def _vline(v: dict) -> str:
     extra = []
     if v.get("avg_view_pct"):
         extra.append(f"izlenme oranı %{v['avg_view_pct']:.0f}")
-    if v.get("public_views"):
-        extra.append(f"herkese açık sayaç {_fmt(v['public_views'])}")
     if v.get("like_rate") is not None:
         extra.append(f"beğeni %{v['like_rate']}")
     if v.get("subs_gained"):
