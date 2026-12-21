@@ -29,7 +29,8 @@ app.mount("/thumbs", StaticFiles(directory=packaging.THUMBS), name="thumbs")
 
 @app.exception_handler(llm.LLMError)
 async def _llm_err(_, e: llm.LLMError):
-    return JSONResponse({"detail": str(e)}, status_code=400)
+    return JSONResponse({"detail": str(e), "ai_failed": True, "provider": getattr(e, "provider", None),
+                         "prompt": getattr(e, "prompt", None)}, status_code=400)
 
 
 @app.exception_handler(KeyError)
@@ -204,7 +205,7 @@ def auto_profile(body: dict = Body(default={})):
 @app.post("/api/topics/suggest")
 def suggest(body: dict = Body(...)):
     return ai.suggest_topics(body.get("provider"), int(body.get("count", 8)), body.get("format", "karışık"),
-                             body.get("extra", ""), body.get("search"))
+                             body.get("extra", ""), body.get("search"), body.get("raw_text"))
 
 
 @app.get("/api/topics")

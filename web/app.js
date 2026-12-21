@@ -28,17 +28,54 @@ async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.detail || `Hata (${r.status})`);
+  if (!r.ok) { const e = new Error(data.detail || `Hata (${r.status})`); e.data = data; e.path = path; e.opts = opts; throw e; }
   return data;
+}
+/* Seçilen yapay zekâ cevap veremezse: başka biriyle dene, ya da prompt'u kopyalayıp uygulamasında kendin çalıştır */
+function aiFailed(e) {
+  return new Promise((resolve, reject) => {
+    const d = e.data, m = $("#aifail"), body = e.opts?.body || {};
+    const name = PROV[d.provider] || "Yapay zekâ";
+    const canSwitch = body && "provider" in body;
+    const others = Object.keys(PROV).filter((p) => p !== d.provider && STATE.status?.providers?.[p]);
+    const pasteable = e.path === "/api/topics/suggest";
+    $("#af-title").textContent = `${name} şu an cevap veremedi`;
+    $("#af-msg").textContent = d.detail;
+    $("#af-switch").innerHTML = canSwitch && others.length ? others.map((p) => `<button class="primary" data-p="${p}">${PROV[p]} ile dene</button>`).join("") : "";
+    $("#af-paste").hidden = !pasteable; $("#af-answer").value = "";
+    $("#af-manual-help").textContent = pasteable
+      ? `Prompt'u kopyala, ${name} uygulamasına (ya da sitesine) yapıştır, gelen cevabın tamamını aşağıya yapıştırıp "Cevabı işle"ye bas. Uygulama aynı kontrolleri yapar.`
+      : `Prompt'u kopyala, ${name} uygulamasına (ya da sitesine) yapıştır; cevabı oradan alırsın.`;
+    m.hidden = false;
+    const close = () => { m.hidden = true; m.onclick = null; };
+    m.onclick = async (ev) => {
+      const b = ev.target.closest("button"); if (!b) return;
+      if (b.dataset.p) {
+        close();
+        try { resolve(await busy(`${PROV[b.dataset.p]} deneniyor…`, () => api(e.path, { ...e.opts, body: { ...body, provider: b.dataset.p } }))); }
+        catch (err) { reject(err); }
+      } else if (b.id === "af-copy") {
+        await navigator.clipboard.writeText(d.prompt || ""); toast("Prompt kopyalandı.", true);
+      } else if (b.id === "af-run") {
+        const text = $("#af-answer").value.trim(); if (!text) return toast("Önce cevabı yapıştır.");
+        close();
+        try { resolve(await busy("Cevap işleniyor ve YouTube'da kontrol ediliyor…", () => api(e.path, { ...e.opts, body: { ...body, raw_text: text } }))); }
+        catch (err) { reject(err); }
+      } else if (b.id === "af-close") { close(); const q = new Error(d.detail); q.silent = true; reject(q); }
+    };
+  });
 }
 function toast(msg, ok = false) {
   const t = $("#toast"); t.textContent = msg; t.className = ok ? "ok" : ""; t.hidden = false;
   clearTimeout(t._h); t._h = setTimeout(() => (t.hidden = true), ok ? 3000 : 8000);
 }
-window.addEventListener("unhandledrejection", (e) => toast(e.reason?.message || String(e.reason)));
+window.addEventListener("unhandledrejection", (e) => { if (!e.reason?.silent) toast(e.reason?.message || String(e.reason)); });
 async function busy(text, fn) {
   $("#busy-text").textContent = text; $("#busy").hidden = false;
-  try { return await fn(); } catch (e) { toast(e.message); throw e; } finally { $("#busy").hidden = true; }
+  let err;
+  try { return await fn(); } catch (e) { err = e; } finally { $("#busy").hidden = true; }
+  if (err.data?.ai_failed && err.data.prompt && !err.path?.startsWith("/api/llm/test")) return aiFailed(err);
+  toast(err.message); err.silent = true; throw err;
 }
 
 /* ---------------------------------------------------------------- sekmeler */

@@ -39,7 +39,14 @@ def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
         fallback: bool = True, never: tuple = ()) -> dict:
     """Metin üretir; sadece seçilen yapay zekâ kullanılır (otomatik yedeğe geçiş yok).
     Dönen: {"text", "provider", "model", "fallback_from"?}"""
-    r = _ask(provider, system, prompt, search, fallback, never)
+    try:
+        r = _ask(provider, system, prompt, search, fallback, never)
+    except LLMError as e:
+        # Arayüz "meşgul" penceresinde başka yapay zekâyla denemeyi ya da prompt'u kopyalamayı önerir
+        e.provider = provider
+        e.prompt = (f"{system}\n\n==========\nGÖREV\n==========\n\n{prompt}\n\n"
+                    "Yanıtını yukarıdaki talimatlara ve istenen biçime birebir uyarak ver.")
+        raise
     try:  # son kullanılan modeli hatırla (arayüzde seçimin yanında görünür)
         from . import db
         db.set_meta("last_model:" + r["provider"], r["model"].split(" (yedek")[0])

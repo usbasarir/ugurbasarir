@@ -259,6 +259,17 @@
 
 <div id="busy" hidden><div class="spinner"></div><div id="busy-text">Çalışıyor…</div></div>
 <div id="toast" hidden></div>
+<div id="aifail" class="modal" hidden><div class="modal-box">
+  <h3 id="af-title"></h3>
+  <p id="af-msg" class="muted small"></p>
+  <div class="row gap" id="af-switch"></div>
+  <h4>Ya da kendin yap</h4>
+  <p id="af-manual-help" class="small"></p>
+  <div class="row gap"><button id="af-copy">Prompt'u kopyala</button></div>
+  <div id="af-paste"><textarea id="af-answer" rows="6" placeholder="Gelen cevabın tamamını buraya yapıştır"></textarea>
+    <div class="row gap"><button class="primary" id="af-run">Cevabı işle</button></div></div>
+  <div class="row between"><span></span><button class="ghost" id="af-close">Kapat</button></div>
+</div></div>
 <script src="/static/app.js"></script>
 </body>
 </html>

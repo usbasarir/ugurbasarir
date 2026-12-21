@@ -209,7 +209,9 @@ def _parse_json_obj(text: str):
 
 
 def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "karışık",
-                   extra: str = "", search: bool | None = None) -> dict:
+                   extra: str = "", search: bool | None = None, raw_text: str | None = None) -> dict:
+    """raw_text: yapay zekâ meşgulken Uğur prompt'u Gemini / ChatGPT uygulamasına kendisi verip cevabı
+    yapıştırdıysa o cevap; kontroller (derinlik, puan, Türkçe doygunluk, kanıt) aynen uygulanır."""
     from . import research, youtube
     from .config import DEMO
 
@@ -220,7 +222,7 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
     research_text = ""
     gem_items = []
     can_research = not DEMO and youtube.is_connected()
-    if can_research:
+    if can_research and raw_text is None:
         try:
             missing = [c["query"] for c in research.refresh_ref_channels() if c.get("error")]
             if missing:
@@ -302,7 +304,8 @@ Yanıtını SADECE aşağıdaki biçimde tek bir JSON nesnesi olarak ver (```jso
   "arama_en": "aynı aramanın İngilizcesi"
 }}],
  "ozet": "En güçlü üç konu sırayla ve net önerin (Markdown, kısa)"}}"""
-    r = llm.ask(provider, system, user, search=search, never=TOPIC_NEVER)
+    r = ({"text": raw_text, "model": "Elle yapıştırılan cevap"} if raw_text is not None
+         else llm.ask(provider, system, user, search=search, never=TOPIC_NEVER))
     data = _parse_json_obj(r["text"])
     items = (data.get("konular") if isinstance(data, dict) else data) or []
     summary = data.get("ozet", "") if isinstance(data, dict) else ""

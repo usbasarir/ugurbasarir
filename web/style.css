@@ -295,3 +295,9 @@ details.report > summary > span:first-child { flex: 1; }
 .prompt-box { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .prompt-box .pk-imgs a { display: flex; flex-direction: column; gap: 2px; text-decoration: none; }
 pre.prompt { white-space: pre-wrap; font-size: 12px; background: var(--surface-2); border-radius: 8px; padding: 10px; max-height: 260px; overflow: auto; margin: 0; }
+.modal { position: fixed; inset: 0; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.modal[hidden] { display: none !important; }
+.modal-box { background: var(--surface-1); border-radius: 14px; padding: 20px 22px; width: min(620px, 92vw); max-height: 88vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 20px 60px rgba(0,0,0,.3); }
+.modal-box h3, .modal-box h4, .modal-box p { margin: 0; }
+.modal-box textarea { width: 100%; box-sizing: border-box; }
+#af-switch:empty { display: none; }
