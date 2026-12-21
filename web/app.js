@@ -662,7 +662,7 @@ async function loadSettings() {
   $("#k-gemini").value = s.gemini_key; $("#k-claude").value = s.anthropic_key; $("#k-openai").value = s.openai_key;
   $("#m-claude").value = s.claude_model; $("#m-gemini").value = s.gemini_model; $("#m-openai").value = s.openai_model;
   $("#d-shorts").checked = !!s.show_shorts; $("#d-currency").value = s.currency || "TRY";
-  $("#d-search").checked = !!s.gemini_search; $("#d-fallback").checked = s.auto_fallback !== false; $("#t-search").checked = !!s.gemini_search;
+  $("#d-search").checked = !!s.gemini_search; $("#t-search").checked = !!s.gemini_search;
   fillProviderSelects();
   $("#d-topics").value = s.topics_provider; $("#d-report").value = s.report_provider; $("#d-script").value = s.script_provider;
   const y = STATE.status?.youtube || {};
@@ -701,7 +701,7 @@ $("#k-save").addEventListener("click", async () => {
     gemini_key: $("#k-gemini").value.trim(), anthropic_key: $("#k-claude").value.trim(), openai_key: $("#k-openai").value.trim(),
     claude_model: $("#m-claude").value.trim(), gemini_model: $("#m-gemini").value.trim(), openai_model: $("#m-openai").value.trim(),
     topics_provider: $("#d-topics").value, report_provider: $("#d-report").value, script_provider: $("#d-script").value,
-    gemini_search: $("#d-search").checked, auto_fallback: $("#d-fallback").checked,
+    gemini_search: $("#d-search").checked,
     show_shorts: $("#d-shorts").checked, currency: $("#d-currency").value } });
   await loadStatus(); loadSettings(); toast("Kaydedildi", true);
 });

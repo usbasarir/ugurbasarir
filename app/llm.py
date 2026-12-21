@@ -37,7 +37,7 @@ def configured() -> dict:
 
 def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
         fallback: bool = True, never: tuple = ()) -> dict:
-    """Metin üretir. Seçilen yapay zekânın limiti dolarsa (ayar açıksa) işi sıradakine devreder.
+    """Metin üretir; sadece seçilen yapay zekâ kullanılır (otomatik yedeğe geçiş yok).
     Dönen: {"text", "provider", "model", "fallback_from"?}"""
     r = _ask(provider, system, prompt, search, fallback, never)
     try:  # son kullanılan modeli hatırla (arayüzde seçimin yanında görünür)
@@ -49,24 +49,8 @@ def ask(provider: str, system: str, prompt: str, *, search: bool | None = None,
 
 
 def _ask(provider: str, system: str, prompt: str, search, fallback: bool, never: tuple) -> dict:
-    s = load_settings()
-    try:
-        return _ask_one(provider, system, prompt, search)
-    except LimitError as first:
-        if not (fallback and s.get("auto_fallback")):
-            raise
-        conf = configured()
-        order = [p for p in s.get("fallback_order") or list(PROVIDERS)
-                 if p != provider and p not in never and conf.get(p)]
-        for alt in order:
-            try:
-                r = _ask_one(alt, system, prompt, search)
-                r["fallback_from"] = provider
-                r["model"] = f"{r['model']} (yedek: {PROVIDERS[provider]} meşguldü ya da limiti dolmuştu)"
-                return r
-            except LimitError:
-                continue
-        raise LimitError(f"{first} Yedeklerin de limiti dolu ya da kurulu değil.")
+    # Uğur'un isteği: ne seçildiyse sadece o çalışır; hata verirse başka yapay zekâya geçilmez, kendi hatası görünür.
+    return _ask_one(provider, system, prompt, search)
 
 
 def _ask_one(provider: str, system: str, prompt: str, search: bool | None) -> dict:
@@ -199,8 +183,11 @@ def _gemini(s: dict, system: str, prompt: str, search: bool) -> dict:
                 break  # sıradaki modele geç
     if last is not None and getattr(last, "code", None) in (429, 500, 502, 503, 504):
         # Limit ya da yoğunluk: iş (ayar açıksa) Claude / ChatGPT'ye devredilir
-        raise LimitError("Gemini şu an çok yoğun ya da kullanım sınırı doldu "
-                         f"({len(candidates)} model denendi). Biraz sonra tekrar dene.")
+        code = getattr(last, "code", "")
+        why = ("kullanım sınırı (ücretsiz anahtarın dakikalık / günlük sınırı)" if code == 429
+               else "Google sunucuları yoğun")
+        raise LimitError(f"Gemini cevap veremedi: {why}. {len(candidates)} Gemini modeli denendi. Birkaç dakika "
+                         f"sonra tekrar dene. Ayrıntı: {str(last)[:300]}")
     raise LLMError(f"Gemini yanıt vermedi: {last}")
 
 
@@ -246,7 +233,7 @@ def ask_images(provider: str, system: str, prompt: str, images: list[tuple[str, 
     Gemini sadece API anahtarıyla. Seçilen olmazsa sıradakini dener. images: [(etiket, dosya yolu)]."""
     s = load_settings()
     legend = "GÖRSELLER (dosya adı → ne olduğu):\n" + "\n".join(f"- {Path(p).name}: {label}" for label, p in images)
-    order = [provider] + [p for p in ("openai", "claude", "gemini") if p != provider]
+    order = [provider]  # sadece seçilen
     errors_ = []
     for p in order:
         mode = s.get(f"{p}_mode")
@@ -259,7 +246,8 @@ def ask_images(provider: str, system: str, prompt: str, images: list[tuple[str, 
             errors_.append(f"{PROVIDERS[p]}: {e}")
             continue
     raise LLMError("Görselleri inceleyebilecek yapay zekâ bulunamadı. ChatGPT (Codex) ya da Claude Code kurulu ve "
-                   "giriş yapılmış olmalı." + (" Ayrıntı: " + " | ".join(errors_) if errors_ else ""))
+                   "giriş yapılmış olmalı (Gemini sadece API anahtarıyla görsel görebilir)."
+                   + (" Ayrıntı: " + " | ".join(errors_) if errors_ else ""))
 
 
 # ---------------------------------------------------------------- ChatGPT

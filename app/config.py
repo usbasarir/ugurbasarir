@@ -46,7 +46,6 @@ DEFAULTS: dict = {
     "script_provider": "claude",
     "gemini_search": True,
     # Bir yapay zekânın limiti dolarsa işi sıradaki yapsın
-    "auto_fallback": True,
     "projects_dir": "~/Desktop/Youtube/Projeler",
     # Uğur'un referans senaryoları; senaryo işlerinde bütün yapay zekâlara örnek olarak verilir
     "reference_dir": "~/Desktop/Youtube/Script Referans",
