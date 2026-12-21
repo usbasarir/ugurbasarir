@@ -36,9 +36,9 @@ function aiFailed(e) {
   return new Promise((resolve, reject) => {
     const d = e.data, m = $("#aifail"), body = e.opts?.body || {};
     const name = PROV[d.provider] || "Yapay zekâ";
-    const canSwitch = body && "provider" in body;
-    const others = Object.keys(PROV).filter((p) => p !== d.provider && STATE.status?.providers?.[p]);
     const pasteable = e.path === "/api/topics/suggest";
+    const canSwitch = body && "provider" in body && !pasteable;  // konu sadece Gemini'yle aranır
+    const others = Object.keys(PROV).filter((p) => p !== d.provider && STATE.status?.providers?.[p]);
     $("#af-title").textContent = `${name} şu an cevap veremedi`;
     $("#af-msg").textContent = d.detail;
     $("#af-switch").innerHTML = canSwitch && others.length ? others.map((p) => `<button class="primary" data-p="${p}">${PROV[p]} ile dene</button>`).join("") : "";
@@ -119,7 +119,7 @@ function showUpdate(u) {
 }
 function fillProviderSelects() {
   const set = STATE.settings, conf = STATE.status?.providers || {};
-  const defaults = { "report-prov": "report_provider", "t-prov": "topics_provider", "c-prov": "topics_provider",
+  const defaults = { "report-prov": "report_provider", "c-prov": "topics_provider",
     "p-prov": "topics_provider", "s-prov": "script_provider", "d-topics": "topics_provider",
     "d-report": "report_provider", "d-script": "script_provider",
     "rc-prov": "report_provider", "pk-prov": "topics_provider" };
@@ -408,8 +408,8 @@ async function loadPackages() {
 
 /* ---------------------------------------------------------------- konular */
 $("#t-btn").addEventListener("click", async () => {
-  const p = $("#t-prov").value;
-  const r = await busy(`${PROV[p]} ve YouTube araştırması: konu aranıyor (birkaç dakika sürebilir)…`, () => api("/api/topics/suggest", { method: "POST", body: {
+  const p = "gemini";
+  const r = await busy(`Gemini ve YouTube araştırması: konu aranıyor, sonra editör puanlıyor (birkaç dakika sürebilir)…`, () => api("/api/topics/suggest", { method: "POST", body: {
     provider: p, count: +$("#t-count").value, format: $("#t-format").value, extra: $("#t-extra").value, search: $("#t-search").checked } }));
   if (r.raw) { $("#c-result").innerHTML = md(r.raw); toast("Yanıt liste biçiminde gelmedi; sağdaki kutuda gösterildi."); }
   $("#t-notes").innerHTML = (r.notes || []).map((n) => `<div>• ${esc(n)}</div>`).join("");

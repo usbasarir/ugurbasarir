@@ -331,7 +331,7 @@ def suggest_topics(provider: str | None = None, count: int = 8, fmt: str = "kar�
     from . import research, youtube
     from .config import DEMO
 
-    provider = _provider(provider, "topics_provider")
+    provider = "gemini"  # Uğur: yeni konu sadece Gemini'yle aranır (editör puanlaması da)
     if _long_only() and fmt in ("", "karışık"):
         fmt = "sadece uzun video"
     notes = []
@@ -596,10 +596,10 @@ def pool_status() -> dict:
 
 
 def fill_pool(max_rounds: int = 2, force: bool = False) -> dict:
-    """Havuzu hedef sayıya kadar doldurur (arka planda, günde bir). Konu yapay zekâsı Claude ise çalışmaz."""
+    """Havuzu hedef sayıya kadar doldurur (arka planda, günde bir; sadece Gemini)."""
     cfg = load_settings()
-    provider = cfg.get("topics_provider") or "gemini"
-    if (not cfg.get("pool_auto") and not force) or provider in TOPIC_NEVER:
+    provider = "gemini"
+    if not cfg.get("pool_auto") and not force:
         return pool_status()
     added, err = 0, ""
     for _ in range(max_rounds):
