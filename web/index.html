@@ -134,7 +134,7 @@
 <!-- SENARYO -->
 <section id="tab-paket" class="tab">
   <div class="row between"><h2>Kapak &amp; başlık</h2></div>
-  <p class="muted small">Kanalının herkese açık uzun videolarında hangi kapak ve başlığın tuttuğunu (etkileşimli izlenmeye göre) çıkarır, senin kapak tarzınla birleştirip bir video için başlık + kapak paketleri, A/B testleri ve kapak görselleri üretir. Görseller sadece bu bilgisayarda saklanır.</p>
+  <p class="muted small">Kanalının herkese açık uzun videolarında hangi kapak ve başlığın tuttuğunu (etkileşimli izlenmeye göre) çıkarır, senin kapak tarzınla birleştirip bir video için başlık + kapak paketleri ve A/B testleri hazırlar. Her paket için referanslı bir kapak prompt'u yazar: prompt'u ve referans kapakları Gemini ya da ChatGPT uygulamasına sen verirsin. Görseller sadece bu bilgisayarda saklanır.</p>
   <div class="grid2">
     <div class="card">
       <div class="row between"><h3>Kapak tarzım</h3>
@@ -143,8 +143,8 @@
       <div id="ps-list" class="thumbs"></div>
     </div>
     <div class="card">
-      <div class="row between"><h3>Ne tutuyor?</h3><button id="pa-btn">Kapaklarımı analiz et</button></div>
-      <p class="muted small">Gemini en çok ve en az tutan kapaklarını ve yüklediğin tarzı görerek inceler. Bu analiz paket üretirken kullanılır.</p>
+      <div class="row between"><h3>Ne tutuyor?</h3><div class="row gap"><select id="pa-prov"><option value="openai">ChatGPT (Codex)</option><option value="claude">Claude Code</option><option value="gemini">Gemini (API anahtarı)</option></select><button id="pa-btn">Kapaklarımı analiz et</button></div></div>
+      <p class="muted small">Seçtiğin yapay zekâ en çok ve en az tutan kapaklarını ve yüklediğin tarzı görerek inceler (aboneliğinle, API'siz). Bu analiz paket ve prompt hazırlarken kullanılır.</p>
       <div id="pa-out" class="md"></div>
     </div>
   </div>

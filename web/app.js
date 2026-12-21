@@ -299,7 +299,8 @@ async function loadAnalysis() {
     : `<p class="muted small">Henüz analiz yapılmadı.</p>`;
 }
 $("#pa-btn").addEventListener("click", async () => {
-  await busy("Gemini kapaklarını inceliyor… (1-2 dakika)", () => api("/api/paket/analysis", { method: "POST" }));
+  const p = $("#pa-prov").value;
+  await busy(`${$("#pa-prov").selectedOptions[0].text} kapaklarını inceliyor… (1-3 dakika)`, () => api("/api/paket/analysis", { method: "POST", body: { provider: p } }));
   loadAnalysis();
 });
 $("#pk-btn").addEventListener("click", async () => {
@@ -309,45 +310,43 @@ $("#pk-btn").addEventListener("click", async () => {
   await busy(`${PROV[p]} başlık ve kapak paketlerini hazırlıyor…`, () => api("/api/paket", { method: "POST", body: { topic, notes: $("#pk-notes").value, provider: p, count: +$("#pk-count").value } }));
   loadPackages();
 });
-function pkImg(u) { return `<a href="${u}" target="_blank" download><img src="${u}" alt=""></a>`; }
 async function loadPackages() {
   const ps = await api("/api/paket");
   $("#pk-list").innerHTML = ps.map((p) => {
-    const c = p.content, imgs = c.images || {};
+    const c = p.content;
     const pks = (c.paketler || []).map((k, i) => `<div class="pk" data-i="${i}">
       <div><span class="ad">${esc(k.ad || String.fromCharCode(65 + i))}</span>${k.puan ? `<span class="pill live">${esc(k.puan)}/10</span>` : ""}</div>
       <div class="pk-t">${esc(k.baslik)}</div>
       ${k.vaat ? `<div class="muted">${esc(k.vaat)}</div>` : ""}
       ${field("Kapak", k.kapak_gorsel)}${k.kapak_yazi ? field("Kapak yazısı", "“" + k.kapak_yazi + "”") : ""}
       ${field("Renk / yerleşim", k.renk_kompozisyon, "muted")}${field("Neden tıklatır", k.neden)}${field("Riski", k.risk, "muted")}
-      <div class="pk-imgs">${(imgs[i] || []).map(pkImg).join("")}</div>
-      <div class="row gap nowrap"><input class="extra" placeholder="Kapak için ek not (isteğe bağlı)"><button class="small mk">Kapağı üret</button></div>
+      <div class="row gap nowrap"><input class="extra" placeholder="Kapak için ek not (isteğe bağlı)"><button class="small mk">Kapak prompt'u hazırla</button></div>
+      <div class="pk-out"></div>
     </div>`).join("");
     const ab = (c.ab_testleri || []).length ? `<h4>A/B testleri (YouTube Studio → Test ve karşılaştır)</h4><table class="ab"><tr><th>Test</th><th>Varyantlar</th><th>Hipotez</th><th>Nasıl</th></tr>`
       + c.ab_testleri.map((t) => `<tr><td>${esc(t.test)}</td><td>${esc((t.varyantlar || []).join(" / "))}</td><td>${esc(t.hipotez)}</td><td>${esc(t.nasil)}</td></tr>`).join("") + `</table>` : "";
     return `<div class="card pkg" data-id="${p.id}">
       <div class="row between"><h3>${esc(p.topic)}</h3><span class="row gap"><span class="muted small">${new Date(p.created_at).toLocaleString("tr-TR")} · ${esc(shortModel(p.provider))}</span><button class="small ghost del">Sil</button></span></div>
       ${c.neden_tutar ? `<div class="md">${md(c.neden_tutar)}</div>` : ""}
-      <div class="pk-grid">${pks}</div>${ab}
-      <div class="pk-prompt muted small"></div></div>`;
+      <div class="pk-grid">${pks}</div>${ab}</div>`;
   }).join("");
   $$("#pk-list .pkg").forEach((el) => {
     const id = el.dataset.id;
     $(".del", el).addEventListener("click", async () => {
-      if (!confirm("Bu paket ve üretilen kapakları silinsin mi?")) return;
+      if (!confirm("Bu paket silinsin mi?")) return;
       await api(`/api/paket/${id}`, { method: "DELETE" });
       loadPackages();
     });
     $$(".pk", el).forEach((pk) => $(".mk", pk).addEventListener("click", async () => {
-      const r = await busy("Gemini kapağı çiziyor… (30 sn - 1 dk)", () => api(`/api/paket/${id}/thumb/${pk.dataset.i}`, { method: "POST", body: { extra: $(".extra", pk).value } }));
-      if (r.ok) {
-        $(".pk-imgs", pk).insertAdjacentHTML("beforeend", pkImg(r.url));
-        toast("Kapak üretildi.", true);
-      } else {
-        toast(r.error);
-        $(".pk-prompt", el).innerHTML = `<b>Prompt (kopyalayıp Gemini ya da ChatGPT uygulamasına yapıştırabilirsin; tarz kapaklarını da ekle):</b><pre>${esc(r.prompt)}</pre><button class="small cp">Kopyala</button>`;
-        $(".pk-prompt .cp", el).addEventListener("click", () => { navigator.clipboard.writeText(r.prompt); toast("Kopyalandı.", true); });
-      }
+      const r = await api(`/api/paket/${id}/prompt/${pk.dataset.i}`, { method: "POST", body: { extra: $(".extra", pk).value } });
+      $(".pk-out", pk).innerHTML = `<div class="prompt-box">
+        <div class="row between"><b>1. Referansları ekle</b><span class="muted small">Gemini / ChatGPT'de görsel ekle düğmesiyle</span></div>
+        ${r.refs.length ? `<div class="pk-imgs">${r.refs.map((x, n) => `<a href="${x.url}" download title="${esc(x.label)}"><img src="${x.url}" alt=""><span class="small muted">Referans ${n + 1} · indir</span></a>`).join("")}</div>`
+          : `<p class="muted small">Referans yok: önce "Kapak tarzım"a kapak yükle.</p>`}
+        <div class="muted small">Klasör: <code>${esc(r.folder)}</code></div>
+        <div class="row between mt"><b>2. Prompt'u yapıştır</b><button class="small primary cp">Prompt'u kopyala</button></div>
+        <pre class="prompt">${esc(r.prompt)}</pre></div>`;
+      $(".pk-out .cp", pk).addEventListener("click", async () => { await navigator.clipboard.writeText(r.prompt); toast("Prompt kopyalandı.", true); });
     }));
   });
 }

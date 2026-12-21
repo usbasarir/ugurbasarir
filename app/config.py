@@ -38,7 +38,6 @@ DEFAULTS: dict = {
     # Gemini ve ChatGPT için hesabınızda açık olan en yeni model).
     "claude_model": "",
     "gemini_model": "",
-    "gemini_image_model": "",
     "openai_model": "",
     # Hangi iş için varsayılan olarak hangi yapay zekâ kullanılsın
     "topics_provider": "gemini",

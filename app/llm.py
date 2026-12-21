@@ -241,51 +241,25 @@ def gemini_vision(system: str, prompt: str, images: list[tuple[str, bytes, str]]
     raise LLMError(f"Gemini görselleri inceleyemedi: {last}")
 
 
-def _image_models(client) -> list[str]:
-    names = []
-    for m in client.models.list():
-        name = (m.name or "").removeprefix("models/")
-        actions = getattr(m, "supported_actions", None) or []
-        if name.startswith("gemini") and "image" in name and (not actions or "generateContent" in actions):
-            names.append(name)
-    # görselde en yeni (önizleme de olsa) en iyisi; pro > flash
-    return sorted(names, key=lambda n: (_version(n), "pro" in n), reverse=True)
-
-
-def gemini_image(prompt: str, refs: list[tuple[bytes, str]], aspect: str = "16:9") -> dict:
-    """Gemini'nin görsel modeliyle görsel üretir; refs: stil örnekleri [(bayt, mime)]. Dönen: {"image", "mime", "model"}"""
-    from google.genai import errors, types
+def ask_images(provider: str, system: str, prompt: str, images: list[tuple[str, Path]]) -> dict:
+    """Görselleri gösterip yazdırır. Abonelik CLI'larıyla (Codex: -i ile ekler, Claude Code: Read aracıyla açar);
+    Gemini sadece API anahtarıyla. Seçilen olmazsa sıradakini dener. images: [(etiket, dosya yolu)]."""
     s = load_settings()
-    client = _gemini_client(s)
-    names = ([s["gemini_image_model"]] if s.get("gemini_image_model") else []) + _image_models(client)
-    if not names:
-        raise LLMError("Hesabında görsel üretebilen bir Gemini modeli bulunamadı.")
-    parts = [types.Part.from_bytes(data=b, mime_type=m) for b, m in refs] + [types.Part.from_text(text=prompt)]
-    last = None
-    for model in list(dict.fromkeys(names))[:4]:
-        for attempt in range(2):
-            try:
-                cfg = types.GenerateContentConfig(response_modalities=["TEXT", "IMAGE"],
-                                                  image_config=types.ImageConfig(aspect_ratio=aspect))
-                r = client.models.generate_content(model=model, contents=parts, config=cfg)
-                for c in r.candidates or []:
-                    for p in (c.content.parts if c.content else []) or []:
-                        if getattr(p, "inline_data", None) and p.inline_data.data:
-                            return {"image": p.inline_data.data, "mime": p.inline_data.mime_type or "image/png",
-                                    "model": model}
-                last = RuntimeError("model görsel döndürmedi")
-                break
-            except errors.APIError as e:
-                last = e
-                if getattr(e, "code", None) in (500, 502, 503, 504) and attempt == 0:
-                    time.sleep(3)
-                    continue
-                break
-    if last is not None and getattr(last, "code", None) == 429:
-        raise LimitError("Gemini görsel üretim sınırına takıldı. Ücretsiz anahtarda görsel üretimi çok kısıtlı ya da "
-                         "kapalı olabilir; aşağıdaki prompt'u kopyalayıp Gemini ya da ChatGPT uygulamasına "
-                         f"(aboneliğinle) yapıştırabilirsin. Ayrıntı: {str(last)[:200]}")
-    raise LLMError(f"Gemini kapak üretemedi: {last}")
+    legend = "GÖRSELLER (dosya adı → ne olduğu):\n" + "\n".join(f"- {Path(p).name}: {label}" for label, p in images)
+    order = [provider] + [p for p in ("openai", "claude", "gemini") if p != provider]
+    errors_ = []
+    for p in order:
+        mode = s.get(f"{p}_mode")
+        try:
+            if p in ("openai", "claude") and mode == "cli" and find_cli(p):
+                return _cli(p, s, system, legend + "\n\n" + prompt, False, [str(x) for _, x in images])
+            if p == "gemini" and mode != "cli" and s.get("gemini_key"):
+                return gemini_vision(system, prompt, [(label, Path(x).read_bytes(), "image/jpeg") for label, x in images])
+        except LLMError as e:
+            errors_.append(f"{PROVIDERS[p]}: {e}")
+            continue
+    raise LLMError("Görselleri inceleyebilecek yapay zekâ bulunamadı. ChatGPT (Codex) ya da Claude Code kurulu ve "
+                   "giriş yapılmış olmalı." + (" Ayrıntı: " + " | ".join(errors_) if errors_ else ""))
 
 
 # ---------------------------------------------------------------- ChatGPT
@@ -380,7 +354,7 @@ def cli_status() -> dict:
 _LOGIN_HINTS = ("not logged in", "login", "log in", "auth", "credential", "api key", "unauthorized", "401")
 
 
-def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict:
+def _cli(provider: str, s: dict, system: str, prompt: str, search: bool, images: list | None = None) -> dict:
     exe = find_cli(provider)
     info = CLI[provider]
     if not exe:
@@ -397,8 +371,12 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict
     if provider == "claude":
         sys_file = work / f"system-{rid}.txt"
         sys_file.write_text(system, encoding="utf-8")
-        cmd = [exe, "-p", "--output-format", "json", "--tools", "", "--strict-mcp-config",
+        tools = ["--tools", "Read", "--allowedTools", "Read", "--add-dir", str(Path(images[0]).parent)] if images else ["--tools", ""]
+        cmd = [exe, "-p", "--output-format", "json", *tools, "--strict-mcp-config",
                "--no-session-persistence", "--system-prompt-file", str(sys_file), "--effort", "high"]
+        if images:
+            prompt = ("Önce aşağıdaki görsel dosyalarının HER BİRİNİ Read aracıyla aç ve gerçekten incele; başka hiçbir "
+                      "dosyaya dokunma:\n" + "\n".join(str(i) for i in images) + "\n\n" + prompt)
         # Model seçilmediyse "opus" takma adı: her zaman en son Opus (yeni çıkınca kendiliğinden ona geçer)
         cmd += ["--model", model or "opus"]
         stdin = prompt
@@ -408,6 +386,8 @@ def _cli(provider: str, s: dict, system: str, prompt: str, search: bool) -> dict
                "--color", "never", "-C", str(work), "-o", str(out_file)]
         if model:
             cmd += ["-m", model]
+        for img in images or []:
+            cmd += ["-i", str(img)]
         cmd.append("-")
     else:  # gemini
         task = "Yukarıdaki talimatlara göre görevi yap."

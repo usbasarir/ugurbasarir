@@ -1,12 +1,12 @@
 """Kapak ve başlık stüdyosu: kapak tarzı örnekleri, "ne tutuyor" analizi, başlık + kapak paketleri,
-A/B test planı ve Gemini ile kapak üretimi. Görseller sadece bu bilgisayarda (data/thumbs) saklanır."""
+A/B test planı ve kapak prompt'ları (API yok: Uğur prompt'u referanslarla birlikte Gemini / ChatGPT
+uygulamasına kendisi verir). Görseller sadece bu bilgisayarda (data/thumbs) saklanır."""
 from __future__ import annotations
 
 import base64
 import io
 import json
 import re
-import time
 import urllib.request
 import uuid
 
@@ -15,9 +15,8 @@ from .config import DATA_DIR, prompt as load_prompt
 
 THUMBS = DATA_DIR / "thumbs"
 STYLE = THUMBS / "stil"
-GEN = THUMBS / "uretilen"
 CHANNEL = THUMBS / "kanal"
-for _d in (STYLE, GEN, CHANNEL):
+for _d in (STYLE, CHANNEL):
     _d.mkdir(parents=True, exist_ok=True)
 
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp"}
@@ -67,24 +66,24 @@ def delete_style(name: str) -> None:
         f.unlink()
 
 
-def _style_refs(limit: int = 6) -> list[tuple[bytes, str]]:
-    fs = sorted((f for f in STYLE.iterdir() if f.suffix.lower() in IMG_EXT), key=lambda f: f.stat().st_mtime,
-                reverse=True)[:limit]
-    return [(f.read_bytes(), "image/jpeg") for f in fs]
+def _style_files(limit: int = 6) -> list:
+    return sorted((f for f in STYLE.iterdir() if f.suffix.lower() in IMG_EXT), key=lambda f: f.stat().st_mtime,
+                  reverse=True)[:limit]
 
 
 # ---------------------------------------------------------------- ne tutuyor (analiz)
 
-def _channel_thumb(vid: str) -> bytes | None:
+def _channel_thumb(vid: str):
+    """Kanal kapağını indirip önbelleğe alır; dosya yolunu döner."""
     f = CHANNEL / f"{vid}.jpg"
     if f.exists():
-        return f.read_bytes()
+        return f
     for size in ("maxresdefault", "hqdefault"):
         try:
             with urllib.request.urlopen(f"https://i.ytimg.com/vi/{vid}/{size}.jpg", timeout=15) as r:
                 data = _jpeg(r.read())
             f.write_bytes(data)
-            return data
+            return f
         except Exception:  # noqa: BLE001
             continue
     return None
@@ -95,8 +94,9 @@ def _long_public() -> list[dict]:
     return [v for v in vs if v["age_days"] >= 7 and v.get("outlier") is not None]
 
 
-def analyze() -> dict:
-    """Gemini kanalın en çok ve en az tutan kapaklarını + yüklenen tarz örneklerini görüp ne tuttuğunu yazar."""
+def analyze(provider: str | None = None) -> dict:
+    """Yapay zekâ (abonelik CLI'larıyla) kanalın en çok ve en az tutan kapaklarını + yüklenen tarz örneklerini
+    görüp ne tuttuğunu yazar."""
     from .ai import CHAT_TONE, _profile_text
     vs = _long_public()
     if not vs:
@@ -105,13 +105,13 @@ def analyze() -> dict:
     picks = [("EN ÇOK TUTAN", v) for v in ranked[:8]] + [("EN AZ TUTAN", v) for v in ranked[-4:] if v not in ranked[:8]]
     images = []
     for tag, v in picks:
-        data = _channel_thumb(v["id"])
-        if data:
+        path = _channel_thumb(v["id"])
+        if path:
             ev = f"{v['ev']:,.0f}".replace(",", ".")
             images.append((f"[{tag}] \"{v['title']}\" — {ev} etkileşimli izlenme, kanal medyanının {v['outlier']} katı",
-                           data, "image/jpeg"))
-    for i, (b, m) in enumerate(_style_refs()):
-        images.append((f"[UĞUR'UN BEĞENDİĞİ / KULLANMAK İSTEDİĞİ KAPAK TARZI ÖRNEĞİ {i + 1}]", b, m))
+                           path))
+    for i, f in enumerate(_style_files()):
+        images.append((f"[UĞUR'UN BEĞENDİĞİ / KULLANMAK İSTEDİĞİ KAPAK TARZI ÖRNEĞİ {i + 1}]", f))
     if not images:
         raise llm.LLMError("Kapak görselleri indirilemedi (internet bağlantısını kontrol et).")
     system = f"""Sen YouTube kapak (thumbnail) ve başlık uzmanısın. Görselleri gerçekten incele; genel tavsiye verme,
@@ -130,7 +130,7 @@ Tutan başlıkların kalıbı, kelime seçimi, vaat türü, uzunluk; tutmayanlar
 Uğur'un tarz örnekleriyle tutan kapakları birleştiren net bir reçete: her kapakta olması gerekenler ve yasaklar.
 ## Başlık + kapak birlikteliği
 Başlık ile kapak birbirini nasıl tamamlamalı (tekrar etmemeli)."""
-    r = llm.gemini_vision(system, prompt, images)
+    r = llm.ask_images(provider or "openai", system, prompt, images)
     db.set_meta("paket_analysis", json.dumps({"at": db.now_iso(), "model": r["model"], "text": r["text"]},
                                              ensure_ascii=False))
     return get_analysis()
@@ -198,7 +198,6 @@ Yanıtını SADECE tek bir JSON nesnesi olarak ver (```json bloğu içinde):
     data = _parse_json_obj(r["text"])
     if not isinstance(data, dict) or not data.get("paketler"):
         data = {"neden_tutar": r["text"], "paketler": [], "ab_testleri": []}
-    data["images"] = {}
     with db.tx() as c:
         pid = c.execute("INSERT INTO packages(created_at, provider, topic, notes, content) VALUES (?,?,?,?,?)",
                         (db.now_iso(), r["model"], topic, notes, json.dumps(data, ensure_ascii=False))).lastrowid
@@ -222,52 +221,59 @@ def list_all() -> list[dict]:
 
 
 def delete(pid: int) -> None:
-    p = get(pid)
-    for imgs in p["content"].get("images", {}).values():
-        for u in imgs:
-            f = THUMBS / u.removeprefix("/thumbs/")
-            if f.parent == GEN:
-                f.unlink(missing_ok=True)
     with db.tx() as c:
         c.execute("DELETE FROM packages WHERE id=?", (pid,))
 
 
-def thumb_prompt(pk: dict, topic: str, extra: str = "") -> str:
-    an = get_analysis()
-    recipe = ""
-    if an:
-        m = re.search(r"## Kapak tarzı reçetesi\n(.*?)(?=\n## |\Z)", an["text"], re.S)
-        recipe = (m.group(1) if m else an["text"])[:2500]
-    yazi = (pk.get("kapak_yazi") or "").strip()
-    return f"""Create a YouTube video thumbnail, 16:9, 1280x720, for a Turkish storytelling channel.
-Video: {topic}. Title shown next to it on YouTube: "{pk.get('baslik', '')}" (do NOT write the title on the image).
-Main visual (single clear focal point): {pk.get('kapak_gorsel', '')}
-Colors / composition: {pk.get('renk_kompozisyon', '')}
-{('Text on the thumbnail, exactly this Turkish text, large, bold, highly legible on mobile, correct Turkish characters: "' + yazi + '"') if yazi else 'No text on the thumbnail.'}
-{('Match the visual style of the reference images (same look, typography, color grading, framing).' ) if list(STYLE.iterdir()) else ''}
-{('Channel thumbnail recipe (from analysis of what works on this channel):' + chr(10) + recipe) if recipe else ''}
-{('Extra instructions: ' + extra) if extra else ''}
-High contrast, cinematic, photorealistic, no watermark, no YouTube logo, no extra text."""
+def _refs() -> list[dict]:
+    """Prompt'la birlikte uygulamaya eklenecek referans kapaklar: önce yüklenen tarz örnekleri, yoksa / azsa
+    kanalın en çok tutan kapakları."""
+    refs = [{"label": "Kapak tarzı örneğin", "url": _url(f), "path": str(f)} for f in _style_files(4)]
+    if len(refs) < 3:
+        for v in sorted(_long_public(), key=lambda v: v["outlier"], reverse=True)[:3 - len(refs)]:
+            f = _channel_thumb(v["id"])
+            if f:
+                refs.append({"label": f"En çok tutan kapağın: {v['title']}", "url": _url(f), "path": str(f)})
+    return refs
 
 
-def make_thumbnail(pid: int, idx: int, extra: str = "") -> dict:
+def thumb_prompt(pid: int, idx: int, extra: str = "") -> dict:
+    """Seçilen paketin kapağı için Gemini / ChatGPT uygulamasına yapıştırılacak, referanslı prompt."""
     p = get(pid)
     pks = p["content"].get("paketler") or []
     if not 0 <= idx < len(pks):
         raise KeyError(idx)
-    text = thumb_prompt(pks[idx], p["topic"], extra)
-    try:
-        r = llm.gemini_image(text, _style_refs(4))
-    except llm.LLMError as e:
-        return {"ok": False, "error": str(e), "prompt": text}
-    f = GEN / f"p{pid}-{idx}-{int(time.time())}.png"
-    try:
-        from PIL import Image
-        Image.open(io.BytesIO(r["image"])).save(f, "PNG")
-    except Exception:  # noqa: BLE001
-        f.write_bytes(r["image"])
-    url = _url(f)
-    p["content"].setdefault("images", {}).setdefault(str(idx), []).append(url)
-    with db.tx() as c:
-        c.execute("UPDATE packages SET content=? WHERE id=?", (json.dumps(p["content"], ensure_ascii=False), pid))
-    return {"ok": True, "url": url, "model": r["model"], "prompt": text}
+    pk = pks[idx]
+    refs = _refs()
+    an = get_analysis()
+    recipe = ""
+    if an:
+        m = re.search(r"## Kapak tarzı reçetesi\n(.*?)(?=\n## |\Z)", an["text"], re.S)
+        recipe = (m.group(1) if m else "").strip()[:1500]
+    yazi = (pk.get("kapak_yazi") or "").strip()
+    ref_lines = "\n".join(f"- Referans {i + 1}: {r['label']}" for i, r in enumerate(refs))
+    lines = [
+        "Bir YouTube videosu için kapak (thumbnail) görseli üret. Yatay 16:9, 1280x720.",
+        "",
+        "REFERANSLAR: Bu mesaja eklediğim görseller kanalımın kapak tarzı. Aynı tarzı kullan: aynı ışık ve renk "
+        "işleme, aynı kadraj ve kompozisyon mantığı, aynı yazı tipi karakteri ve yazı yerleşimi. Referanslardaki "
+        "kişileri, nesneleri ya da yazıları kopyalama; sadece tarzı al.",
+        ref_lines,
+        "",
+        f"VİDEO: {p['topic']}",
+        f"YouTube'da kapağın yanında görünecek başlık: \"{pk.get('baslik', '')}\" (bu başlığı görsele YAZMA).",
+        "",
+        f"ANA GÖRÜNTÜ (tek ve net odak): {pk.get('kapak_gorsel', '')}",
+        f"RENK VE YERLEŞİM: {pk.get('renk_kompozisyon', '')}",
+        (f"KAPAK YAZISI: Görselde sadece şu yazı olsun, harfi harfine ve Türkçe karakterleri doğru yazarak: \"{yazi}\". "
+         "Büyük, kalın, telefonda okunacak kadar net; ana görüntünün yüzünü ya da önemli yerini kapatmasın.")
+        if yazi else "KAPAK YAZISI: Görselde hiç yazı olmasın.",
+    ]
+    if recipe:
+        lines += ["", "KANALIMDA TUTAN KAPAKLARIN ORTAK ÖZELLİKLERİ (bunlara uy):", recipe]
+    if extra:
+        lines += ["", f"EK İSTEK: {extra}"]
+    lines += ["", "Gerçekçi, sinematik, yüksek kontrast. Filigran, YouTube logosu ve fazladan yazı olmasın. "
+                  "Önce 1 görsel üret; beğenmezsem varyasyon isteyeceğim."]
+    return {"prompt": "\n".join(lines), "refs": [{"label": r["label"], "url": r["url"]} for r in refs],
+            "folder": str(STYLE)}

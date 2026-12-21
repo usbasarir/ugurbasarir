@@ -284,8 +284,8 @@ def paket_analysis():
 
 
 @app.post("/api/paket/analysis")
-def paket_analyze():
-    return packaging.analyze()
+def paket_analyze(body: dict = Body(default={})):
+    return packaging.analyze(body.get("provider"))
 
 
 @app.get("/api/paket")
@@ -308,9 +308,9 @@ def paket_delete(pid: int):
     return {"ok": True}
 
 
-@app.post("/api/paket/{pid}/thumb/{idx}")
-def paket_thumb(pid: int, idx: int, body: dict = Body(default={})):
-    return packaging.make_thumbnail(pid, idx, body.get("extra", ""))
+@app.post("/api/paket/{pid}/prompt/{idx}")
+def paket_prompt(pid: int, idx: int, body: dict = Body(default={})):
+    return packaging.thumb_prompt(pid, idx, body.get("extra", ""))
 
 
 # ---------------------------------------------------------------- senaryo
